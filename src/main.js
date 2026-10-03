@@ -11,9 +11,9 @@ import {
 } from './core/protocol.js';
 import { lint, summarize } from './core/lint.js';
 import { simulate } from './core/simulate.js';
-import { EXAMPLES } from './core/examples.js';
-import { fmtDuration, escapeHtml as esc, parseDuration } from './core/format.js';
-import { writeNeware, readNeware, fileToProtocol } from './neware/format.js';
+import { EXAMPLES, FORMATION_DEFAULTS } from './core/examples.js';
+import { fmtDuration, fmtRate, escapeHtml as esc, parseDuration } from './core/format.js';
+import { writeNeware, readNeware, fileToProtocol, exportFiles } from './neware/format.js';
 import { createRunner } from './runner.js';
 import { TimeChart } from './ui/chart.js';
 import { renderTable, renderGlobalNotes, glyph } from './ui/table.js';
@@ -29,6 +29,8 @@ const state = {
   cell: defaultCell('NMC'),
   options: { ignoreSafety: false },
   showModel: false,
+  showFormation: false,
+  formation: { ...FORMATION_DEFAULTS, fresh: true },
   build: {
     protocol: emptyProtocol(), selected: new Set(), anchor: null, sim: null, issues: [],
     undo: [], redo: [], lintedFor: null, detailPass: 1,
@@ -45,13 +47,14 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
     if (saved?.cell) state.cell = { ...defaultCell(saved.cell.chemistry), ...saved.cell };
     if (saved?.options) state.options = { ...state.options, ...saved.options };
+    if (saved?.formation) state.formation = { ...state.formation, ...saved.formation };
     if (saved?.protocol) { B.protocol = { ...emptyProtocol(), ...saved.protocol }; return true; }
   } catch { /* unreadable storage: start fresh */ }
   return false;
 }
 function save() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ cell: state.cell, protocol: B.protocol, options: state.options }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation }));
   } catch { /* storage unavailable */ }
 }
 
@@ -112,7 +115,7 @@ $('#app').innerHTML = `
     <span class="fld" id="record-fields"><span>Record every</span><input class="box" id="r-time" data-record="time" placeholder="off"><i>s or</i><input class="box" id="r-volt" data-record="volt" placeholder="off"><i>V</i></span>
   </div>
   <main>
-    <section id="view-build">${viewHtml('build')}</section>
+    <section id="view-build"><div class="formpanel" id="formpanel" hidden></div>${viewHtml('build')}</section>
     <section id="view-inspect" hidden>
       <div class="drop" id="drop">
         <div><b>Drop a Neware step file (.xml) here</b> or <button class="link" id="btn-open2">open one</button>.</div>
@@ -325,6 +328,7 @@ function parseField(key, text) {
     const v = Number(t.replace(/\s*%$/, ''));
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v / 100 } : { ok: false, msg: 'Capacity: percent of nominal, e.g. 10.' };
   }
+  if (key === 'label') return { ok: true, value: t.slice(0, 40) };
   if (key === 'count') {
     const v = Number(t);
     return Number.isInteger(v) && v >= 1 ? { ok: true, value: v } : { ok: false, msg: 'Repeat count: a whole number ≥ 1.' };
@@ -552,7 +556,7 @@ function renderDetail(v, selIdx) {
   const i = selIdx.length ? selIdx[0] : -1;
   const step = p.steps[i];
   const runs = S.sim ? S.sim.execs.filter((e) => e.stepIndex === i) : [];
-  const label = step ? `<b>Step ${i + 1}</b><span class="muted">${esc(STEP_TYPES[step.type]?.label ?? step.type)}</span>` : '<b>Step</b>';
+  const label = step ? `<b>Step ${i + 1}</b><span class="muted">${esc(STEP_TYPES[step.type]?.label ?? step.type)}${step.label ? ` · ${esc(step.label)}` : ''}</span>` : '<b>Step</b>';
   let msg = '';
   if (!step) msg = 'Select a step to see its run up close.';
   else if (step.type === 'Cycle') msg = 'A loop has no run of its own — select a step inside it.';
@@ -581,6 +585,52 @@ function renderDetail(v, selIdx) {
     · SOC ${Math.round(ex.socStart * 100)} → ${Math.round(ex.socEnd * 100)} % · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
 }
 
+// ---------------- formation template ----------------
+
+const FP_FIELDS = [
+  ['wettingH', 'num'], ['preRate', 'rate'], ['prePct', 'num'], ['formRate', 'rate'], ['formStop', 'rate'],
+  ['agingD', 'num'], ['agingSocPct', 'num'], ['degasH', 'num'], ['checkCycles', 'int'], ['checkRate', 'rate'], ['storeSocPct', 'num'],
+];
+
+function renderFormPanel() {
+  const el = $('#formpanel');
+  el.hidden = !(state.showFormation && state.tab === 'build');
+  if (el.hidden || el.contains(document.activeElement)) return;
+  const f = state.formation;
+  const box = (k, w = 52) => {
+    const kind = FP_FIELDS.find(([key]) => key === k)[1];
+    const val = kind === 'rate' ? fmtRate(f[k]) : String(f[k]);
+    return `<input class="box" id="fp-${k}" value="${esc(val)}" style="width:${w}px">`;
+  };
+  el.innerHTML = `
+    <div class="fp-title"><b>Formation</b><span class="faint">Creates a new protocol; the current one can be restored with Undo.</span></div>
+    <div class="fp-grid">
+      <span>Wetting rest</span><span>${box('wettingH')} <i>h</i></span>
+      <span>Pre-charge</span><span>${box('preRate')} <i>for the first</i> ${box('prePct')} <i>% of capacity (0 = skip)</i></span>
+      <span>Formation charge</span><span>${box('formRate')} <i>to ${state.cell.vMax.toFixed(2)} V, CV until</i> ${box('formStop')}</span>
+      <span>Aging</span><span>${box('agingD')} <i>days at</i> ${box('agingSocPct')} <i>% SOC</i></span>
+      <span>Degassing</span><span><label class="check"><input type="checkbox" id="fp-degas"${f.degas ? ' checked' : ''}> after aging, off the tester for</label> ${box('degasH')} <i>h — export splits into two files</i></span>
+      <span>Capacity check</span><span>${box('checkCycles')} <i>cycles at</i> ${box('checkRate')}</span>
+      <span>Leave cell at</span><span>${box('storeSocPct')} <i>% SOC</i></span>
+      <span>Start</span><span><label class="check"><input type="checkbox" id="fp-fresh"${f.fresh ? ' checked' : ''}> fresh cell — set Start SOC to 0 %</label></span>
+    </div>
+    <div class="fp-actions"><button class="btn primary" id="fp-create">Create formation</button><button class="btn" id="fp-cancel">Cancel</button>
+      <span class="faint small">Aging temperature is set on the chamber; it is not part of the Neware file.</span></div>`;
+}
+
+function readFormPanel() {
+  const out = { degas: $('#fp-degas').checked, fresh: $('#fp-fresh').checked };
+  for (const [k, kind] of FP_FIELDS) {
+    const t = $(`#fp-${k}`).value.trim();
+    const v = kind === 'rate' ? parseRate(t, state.cell.capacityAh) : Number(t);
+    const bad = kind === 'rate' ? !(v > 0) : kind === 'int' ? !(Number.isInteger(v) && v >= 0) : !(Number.isFinite(v) && v >= 0);
+    const pct = /Pct$/.test(k) && v > 100;
+    if (t === '' || bad || pct) { $(`#fp-${k}`).focus(); return { error: `Check “${$(`#fp-${k}`).closest('.fp-grid > span')?.previousElementSibling?.textContent ?? k}”.` }; }
+    out[k] = v;
+  }
+  return { options: out };
+}
+
 function render() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
   $('#view-build').hidden = state.tab !== 'build';
@@ -589,6 +639,7 @@ function render() {
   $('#actions-inspect').hidden = state.tab !== 'inspect';
   $('#btn-to-build').disabled = !I.file;
   renderCellRow();
+  renderFormPanel();
   if (state.tab === 'build') renderView('build');
   else {
     $('#drop').classList.toggle('small', !!I.file);
@@ -798,9 +849,11 @@ document.addEventListener('keydown', (e) => {
 
 // top bar
 $('#example').addEventListener('change', (e) => {
-  const ex = EXAMPLES[e.target.value];
+  const key = e.target.value;
+  const ex = EXAMPLES[key];
   e.target.value = '';
   if (!ex) return;
+  if (key === 'formation') { state.showFormation = true; render(); $('#fp-wettingH')?.focus(); return; }
   const p = ex.build(state.cell);
   commit((cur) => replaceWith(cur, p));
   selectIds([]);
@@ -836,10 +889,31 @@ $('#btn-export').addEventListener('click', () => {
   const issues = fresh ? B.issues : lint(p, state.cell, simulate(cloneProtocol(p), { ...state.cell }, state.options));
   const errors = issues.filter((x) => x.severity === 'error').length;
   if (errors && !window.confirm(`This protocol has ${errors} error${errors > 1 ? 's' : ''}. Export anyway?`)) return;
-  const name = `${(p.name || 'protocol').replace(/[^\w.-]+/g, '_')}.xml`;
-  download(writeNeware(p, state.cell), name);
-  toast(`Exported ${name} — currents written in A at ${state.cell.capacityAh} Ah.`);
+  // Off-tester pauses (degassing) split the protocol into one file per part.
+  const files = exportFiles(p, state.cell);
+  files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
+  toast(files.length > 1
+    ? `Exported ${files.length} files: ${files.map((f) => f.name).join(', ')} — run them in order.`
+    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.`);
 });
+$('#formpanel').addEventListener('click', (e) => {
+  if (e.target.closest('#fp-cancel')) { state.showFormation = false; render(); return; }
+  if (!e.target.closest('#fp-create')) return;
+  const r = readFormPanel();
+  if (r.error) { toast(r.error, 'error'); return; }
+  state.formation = r.options;
+  state.showFormation = false;
+  if (r.options.fresh && state.cell.initialSoc !== 0) state.cell = { ...state.cell, initialSoc: 0 };
+  const p = EXAMPLES.formation.build(state.cell, r.options);
+  commit((cur) => replaceWith(cur, p));
+  selectIds([]);
+  charts.build.run.fitted = true;
+});
+$('#formpanel').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches('input.box')) $('#fp-create').click();
+  if (e.key === 'Escape') { state.showFormation = false; render(); }
+});
+
 $('#btn-sample').addEventListener('click', () => openFileText(writeNeware(EXAMPLES.buggy.build(state.cell), state.cell), 'buggy_example.xml'));
 $('#btn-to-build').addEventListener('click', () => {
   if (!I.protocol) return;

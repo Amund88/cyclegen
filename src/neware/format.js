@@ -9,7 +9,7 @@
 // All values are written as integers.
 
 import { XMLParser } from 'fast-xml-parser';
-import { STEP_TYPES, CODE_TO_TYPE, makeStep } from '../core/protocol.js';
+import { STEP_TYPES, CODE_TO_TYPE, makeStep, splitAtPauses } from '../core/protocol.js';
 
 export const UNITS = { volt: 1e4, curr: 1e6, time: 1e3, cap: 3.6e9 };
 const raw = (kind, value) => Math.round(value * UNITS[kind]);
@@ -70,6 +70,9 @@ export function writeNeware(protocol, cell) {
   const S = (t) => (t > 0 ? raw('time', t) : null);
   const Q = (f) => (f > 0 ? raw('cap', f * cap) : null);
 
+  if (protocol.steps.some((x) => x.type === 'Pause')) {
+    throw new Error('Protocol has an off-tester pause; export it with exportFiles() so it is split into parts.');
+  }
   const steps = protocol.steps.slice();
   if (!steps.length || steps[steps.length - 1].type !== 'End') steps.push({ type: 'End' });
 
@@ -131,6 +134,21 @@ export function writeNeware(protocol, cell) {
   ];
   const tail = ['        </Step_Info>', '    </config>', '</root>', ''];
   return [...head, ...blocks, ...tail].join(EOL);
+}
+
+// One file per part of the protocol (split at off-tester pauses such as
+// degassing). Returns [{ name, xml }]; a protocol without pauses is one file.
+export function exportFiles(protocol, cell) {
+  const base = (protocol.name || 'protocol').replace(/[^\w.-]+/g, '_');
+  const parts = splitAtPauses(protocol);
+  if (parts.length <= 1) return [{ name: `${base}.xml`, xml: writeNeware({ ...protocol, steps: parts[0]?.protocol.steps ?? [] }, cell) }];
+  return parts.map((part, k) => {
+    const before = k > 0 ? parts[k - 1].pause?.label : null;
+    const after = part.pause?.label;
+    const note = [`part ${k + 1}/${parts.length}`, before ? `after ${before}` : '', after ? `until ${after}` : ''].filter(Boolean).join(', ');
+    const remark = `${protocol.remark || protocol.name || ''} (${note})`.trim();
+    return { name: `${base}_part${k + 1}.xml`, xml: writeNeware({ ...part.protocol, remark }, cell) };
+  });
 }
 
 // ---------- reading ----------

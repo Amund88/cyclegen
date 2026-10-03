@@ -86,6 +86,23 @@ export function lint(protocol, cell, sim) {
       }
     }
   }
+  // Pauses (off tester, e.g. degassing): the export splits into files there.
+  const pauses = steps.map((s, i) => (s.type === 'Pause' ? i : -1)).filter((i) => i >= 0);
+  pauses.forEach((pi, k) => {
+    const what = steps[pi].label || 'the pause';
+    for (const sp of spans) {
+      if (sp.valid && sp.start <= pi && pi < sp.cycleIndex) {
+        add('error', 'pause-in-loop', `${label(pi)}: ${what} is inside the loop at step ${sp.cycleIndex + 1}. The export splits into separate files here, and a loop can't run across files.`, { stepIndex: pi });
+      }
+    }
+    const next = steps.findIndex((s, j) => j > pi && s.type !== 'Pause');
+    if (next < 0) {
+      add('warn', 'pause-last', `${label(pi)}: nothing runs after ${what}, so there is no part ${k + 2} to export.`, { stepIndex: pi });
+    } else {
+      add('info', 'pause-split', `Off tester: ${what}. Export splits here — part ${k + 1} ends, part ${k + 2} starts at step ${next + 1}. Start part ${k + 2} on the same channel afterwards.`, { stepIndex: pi });
+    }
+  });
+
   const endAt = steps.findIndex((s) => s.type === 'End');
   if (endAt >= 0 && endAt < steps.length - 1) {
     add('warn', 'unreachable', `Steps ${endAt + 2}–${steps.length} come after an End step and never run.`, { stepIndex: endAt + 1 });
@@ -187,7 +204,9 @@ function lintRun(protocol, cell, sim, add, label) {
     }
 
     if (isCurrentStep(s.type)) {
-      const byTime = list.filter((e) => e.reason === 'time' || e.reason === 'capacity');
+      // A capacity limit is a deliberate "move this much charge" — only a time
+      // limit cutting a step short is worth pointing out.
+      const byTime = list.filter((e) => e.reason === 'time');
       const hasMain = usesCV(s.type) ? s.stopRate > 0 : Number.isFinite(s.volt);
       if (hasMain && byTime.length) {
         const what = usesCV(s.type) ? 'stop current' : 'cutoff voltage';

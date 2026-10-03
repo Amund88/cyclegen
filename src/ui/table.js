@@ -6,12 +6,13 @@ import { STEP_TYPES, loopLevels, indexOfId, usesCV } from '../core/protocol.js';
 import { fmtDuration, fmtRate, fmtAmps, escapeHtml as esc } from '../core/format.js';
 import { reasonText } from './describe.js';
 
-export const ADD_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CCCV_Chg', 'CCCV_DChg', 'CV_Chg', 'CV_DChg', 'Cycle'];
+export const ADD_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CCCV_Chg', 'CCCV_DChg', 'CV_Chg', 'CV_DChg', 'Cycle', 'Pause'];
 export const EDIT_KEYS = ['rate', 'volt', 'stopRate', 'time', 'cap'];
 
 // Which columns a step type uses. rate: 'req' | 'limit'; volt: 'cutoff' | 'hold'.
 function fieldsOf(type) {
   if (type === 'Rest') return { time: true };
+  if (type === 'Pause') return { time: 'pause' };
   if (type === 'CC_Chg' || type === 'CC_DChg') return { rate: 'req', volt: 'cutoff', time: true, cap: true };
   if (type === 'CV_Chg' || type === 'CV_DChg') return { rate: 'limit', volt: 'hold', stopRate: true, time: true, cap: true };
   if (type === 'CCCV_Chg' || type === 'CCCV_DChg') return { rate: 'req', volt: 'hold', stopRate: true, time: true, cap: true };
@@ -27,6 +28,7 @@ export function fieldText(step, key) {
     case 'time': return v > 0 ? fmtDuration(v, { precise: true }) : '';
     case 'cap': return v > 0 ? `${+(v * 100).toFixed(2)}` : '';
     case 'count': return Number.isFinite(v) ? String(v) : '';
+    case 'label': return v ?? '';
     default: return '';
   }
 }
@@ -70,7 +72,9 @@ export function renderTable(el, ctx) {
   const runs = steps.map(() => []);
   for (const ex of sim?.execs ?? []) runs[ex.stepIndex]?.push(ex);
   const cap = cell.capacityAh;
-  const nCols = editable ? 13 : 12;
+  // Labels name phases (Wetting, Aging, Degassing…); the column shows when editing or when any step has one.
+  const showLabel = editable || steps.some((s) => s.label);
+  const nCols = 12 + (editable ? 1 : 0) + (showLabel ? 1 : 0);
 
   const bracket = (at, after = false) => loops.map((l) => {
     const x = 6 + (maxLevel - l.level) * 8;
@@ -94,7 +98,7 @@ export function renderTable(el, ctx) {
   const input = (step, key, { required = false, hint = '', cls = '' } = {}) => {
     const val = fieldText(step, key);
     const ph = required ? 'required' : '—';
-    return `<input class="ci${cls}${required && !val ? ' ci-req' : ''}" id="f-${step.id}-${key}" data-id="${step.id}" data-key="${key}" value="${esc(val)}" data-orig="${esc(val)}" placeholder="${ph}" autocomplete="off" spellcheck="false">${hint}`;
+    return `<input class="ci ci-${key}${cls}${required && !val ? ' ci-req' : ''}" id="f-${step.id}-${key}" data-id="${step.id}" data-key="${key}" value="${esc(val)}" data-orig="${esc(val)}" placeholder="${ph}" autocomplete="off" spellcheck="false">${hint}`;
   };
 
   const valueCell = (step, i, key, use) => {
@@ -119,14 +123,19 @@ export function renderTable(el, ctx) {
     </tr>`;
   };
 
-  let html = `<table class="steps${file ? ' with-raw' : ''}"><colgroup>
+  const labelCell = (s) => {
+    if (!showLabel) return '';
+    if (editable) return `<td class="lbl">${input(s, 'label', { cls: ' ci-label' })}</td>`;
+    return `<td class="lbl">${s.label ? esc(s.label) : ''}</td>`;
+  };
+  let html = `<table class="steps${file ? ' with-raw' : ''}${showLabel ? ' with-label' : ''}"><colgroup>
     <col style="width:22px"><col style="width:${gutW}px"><col style="width:28px">
-    <col style="width:170px"><col style="width:158px"><col style="width:142px"><col style="width:156px">
-    <col style="width:108px"><col style="width:96px">
-    <col style="width:52px"><col style="width:132px"><col>${editable ? '<col style="width:96px">' : ''}
+    <col style="width:186px">${showLabel ? '<col style="width:132px">' : ''}<col style="width:138px"><col style="width:126px"><col style="width:136px">
+    <col style="width:96px"><col style="width:84px">
+    <col style="width:48px"><col style="width:124px"><col style="min-width:130px">${editable ? '<col style="width:92px">' : ''}
   </colgroup><thead>
-    <tr><th colspan="9" class="blank"></th><th colspan="3" class="grp">Simulated</th>${editable ? '<th class="blank"></th>' : ''}</tr>
-    <tr><th></th><th></th><th class="r">#</th><th>Step</th><th>Current (C)</th><th>Voltage (V)</th><th>Stop current (C)</th>
+    <tr><th colspan="${9 + (showLabel ? 1 : 0)}" class="blank"></th><th colspan="3" class="grp">Simulated</th>${editable ? '<th class="blank"></th>' : ''}</tr>
+    <tr><th></th><th></th><th class="r">#</th><th>Step</th>${showLabel ? '<th>Label</th>' : ''}<th>Current (C)</th><th>Voltage (V)</th><th>Stop current (C)</th>
       <th>Time limit</th><th>Capacity</th><th class="sim first">Runs</th><th class="sim">Duration</th><th class="sim">Ended by</th>${editable ? '<th></th>' : ''}</tr>
   </thead><tbody>`;
 
@@ -135,10 +144,10 @@ export function renderTable(el, ctx) {
     const mine = issues.map((x, k) => [x, k]).filter(([x]) => x.stepIndex === i)
       .sort((a, b) => SEV[a[0].severity] - SEV[b[0].severity]);
     const worst = mine[0]?.[0];
-    const pad = 10 + depth(i) * 14;
+    const pad = 8 + depth(i) * 10;
     const def = STEP_TYPES[s.type] ?? STEP_TYPES.Unknown;
     const f = file?.steps[i];
-    const cls = ['step', sel ? 'selected' : '', s.type === 'Cycle' ? 'loop' : '', mine.length ? 'has-notes' : ''].join(' ');
+    const cls = ['step', sel ? 'selected' : '', s.type === 'Cycle' ? 'loop' : '', s.type === 'Pause' ? 'pause' : '', mine.length ? 'has-notes' : ''].join(' ');
     const lead = `<td class="stat">${worst ? glyph(worst.severity) : ''}</td><td class="gut">${bracket(i)}</td><td class="idx">${i + 1}</td>`;
     const actions = editable ? `<td class="acts">
       <button data-act="up" title="Move up (Alt+↑)">↑</button><button data-act="down" title="Move down (Alt+↓)">↓</button><button data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button data-act="del" title="Delete (Del)">×</button></td>` : '';
@@ -157,7 +166,7 @@ export function renderTable(el, ctx) {
       }
       const rawLoop = f ? Object.entries(f.rawOther).map(([k, v]) => `${k}=${v}`).join(' ') : '';
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
-        <td class="name" style="padding-left:${pad}px">Repeat${sub(f ? `Step_Type=${f.code}` : '')}</td>
+        <td class="name" style="padding-left:${pad}px">Repeat${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td colspan="5" class="loopspec">${spec}${sub(rawLoop)}</td>
         <td class="sim first num">${body.length ? s.count : dash}</td>
         <td class="sim num">${body.length ? `${fmtDuration(total)} <span class="hint">total</span>` : dash}</td>
@@ -165,7 +174,7 @@ export function renderTable(el, ctx) {
     } else if (s.type === 'Unknown' || s.type === 'End') {
       const rawAll = f ? Object.entries(f.rawLimit).map(([k, v]) => `${k}=${v}`).join(' ') : '';
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
-        <td class="name" style="padding-left:${pad}px">${s.type === 'End' ? 'End' : `Neware type ${esc(s.code)}`}${sub(f ? `Step_Type=${f.code}` : '')}</td>
+        <td class="name" style="padding-left:${pad}px">${s.type === 'End' ? 'End' : `Neware type ${esc(s.code)}`}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td colspan="5" class="muted">${s.type === 'End' ? 'stops the test' : 'not supported — skipped in the simulation'}${sub(rawAll)}</td>
         <td class="sim first num">${dash}</td><td class="sim">${dash}</td><td class="sim">${dash}</td>${actions}</tr>`;
     } else {
@@ -175,7 +184,7 @@ export function renderTable(el, ctx) {
         : esc(def.label);
       const ccNoCut = f && !usesCV(s.type) && s.type !== 'Rest' && !Number.isFinite(s.volt);
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
-        <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${sub(f ? `Step_Type=${f.code}` : '')}</td>
+        <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td class="num">${valueCell(s, i, 'rate', use.rate)}${sub(raw(i, ['Curr']))}</td>
         <td class="num">${valueCell(s, i, 'volt', use.volt)}${sub(ccNoCut ? '<span class="bad">Stop_Volt not set</span>' : raw(i, ['Volt', 'Stop_Volt']))}</td>
         <td class="num">${valueCell(s, i, 'stopRate', use.stopRate)}${sub(raw(i, ['Stop_Curr']))}</td>

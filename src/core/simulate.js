@@ -50,13 +50,15 @@ export function simulate(protocol, cell, options = {}) {
   function runStep(step, index) {
     const chg = isCharge(step.type);
     const sign = chg ? 1 : -1;
-    const mode = step.type === 'Rest' ? 'rest' : usesCV(step.type) ? 'cv' : 'cc';
+    const pause = step.type === 'Pause';
+    const mode = step.type === 'Rest' || pause ? 'rest' : usesCV(step.type) ? 'cv' : 'cc';
     const hasVolt = Number.isFinite(step.volt);
     const hasStop = step.stopRate > 0;
-    const timeLim = step.time > 0 ? step.time : Infinity;
+    // A pause without a duration still has to end: assume 2 h off the tester.
+    const timeLim = step.time > 0 ? step.time : pause ? 2 * 3600 : Infinity;
     const capLim = step.cap > 0 ? step.cap : Infinity;
     const rateLim = step.rate > 0 ? step.rate : mode === 'cv' ? CV_DEFAULT_LIMIT : 0;
-    const safety = safetyFor(step);
+    const safety = pause ? {} : safetyFor(step); // off the channel: no protection to trip
     const tau = Math.max(cell.tau, 1e-6); // tau <= 0 would make exp(-h/tau) NaN
 
     const t0 = st.t;
@@ -72,7 +74,7 @@ export function simulate(protocol, cell, options = {}) {
     };
 
     const finish = (reason) => {
-      exec.reason = reason;
+      exec.reason = pause && reason === 'time' ? 'pause' : reason;
       exec.t1 = st.t;
       exec.socEnd = st.soc;
       exec.vEnd = V[V.length - 1];

@@ -166,7 +166,16 @@ export class TimeChart {
     const vis = [];
     for (let k = e0; k < execs.length && execs[k].t0 <= tb; k += 1) vis.push(execs[k]);
 
-    P.push(`<defs><clipPath id="${this.clipId()}"><rect x="${L}" y="0" width="${g.pw}" height="${g.H}"/></clipPath></defs>`);
+    P.push(`<defs><clipPath id="${this.clipId()}"><rect x="${L}" y="0" width="${g.pw}" height="${g.H}"/></clipPath>
+      <pattern id="${this.clipId()}-h" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#fff"/><line x1="0" y1="0" x2="0" y2="5" stroke="#c9c9c9" stroke-width="2"/></pattern></defs>`);
+    // Off-tester time (e.g. degassing): hatched across both panes.
+    for (const e of vis) {
+      if (steps[e.stepIndex]?.type !== 'Pause') continue;
+      const xa = Math.max(L, X(e.t0));
+      const w = Math.max(Math.min(g.RX, X(e.t1)) - xa, 1);
+      P.push(`<rect x="${xa}" y="${g.vTop}" width="${w}" height="${g.vH}" fill="url(#${this.clipId()}-h)" opacity=".5"/>`);
+      P.push(`<rect x="${xa}" y="${g.cTop}" width="${w}" height="${g.cH}" fill="url(#${this.clipId()}-h)" opacity=".5"/>`);
+    }
     P.push(`<g clip-path="url(#${this.clipId()})">`);
     // selected-step shading in both panes
     for (const e of vis) {
@@ -238,11 +247,17 @@ export class TimeChart {
       if (xb < lastX + 0.5) continue; // sub-pixel runs at this zoom
       lastX = xb;
       const isSel = sel.has(e.stepIndex);
-      const kind = STEP_TYPES[steps[e.stepIndex]?.type]?.kind;
+      const st = steps[e.stepIndex];
+      const kind = STEP_TYPES[st?.type]?.kind;
       const cls = isSel ? 'tc-run tc-run-sel' : kind === 'rest' ? 'tc-run tc-run-rest' : 'tc-run';
-      P.push(`<rect x="${xa + 0.5}" y="${g.laneTop + 0.5}" width="${Math.max(xb - xa - 1, 1)}" height="${g.laneH - 1}" rx="1.5" class="${cls}"/>`);
-      if (xb - xa > 18) {
-        P.push(`<text class="tc-lane${isSel ? ' sel' : ''}" x="${(xa + xb) / 2}" y="${g.laneTop + g.laneH / 2 + 3.5}" text-anchor="middle">${e.stepIndex + 1}</text>`);
+      // inline style: a CSS class fill would beat a fill attribute
+      const fill = kind === 'pause' && !isSel ? ` style="fill:url(#${this.clipId()}-h)"` : '';
+      P.push(`<rect x="${xa + 0.5}" y="${g.laneTop + 0.5}" width="${Math.max(xb - xa - 1, 1)}" height="${g.laneH - 1}" rx="1.5" class="${cls}"${fill}/>`);
+      // Step number, plus its label (Aging, Degassing…) when there is room.
+      const withLabel = st?.label ? `${e.stepIndex + 1} ${st.label}` : '';
+      const txt = withLabel && xb - xa > withLabel.length * 6.2 + 10 ? withLabel : xb - xa > 18 ? String(e.stepIndex + 1) : '';
+      if (txt) {
+        P.push(`<text class="tc-lane${isSel ? ' sel' : ''}" x="${(xa + xb) / 2}" y="${g.laneTop + g.laneH / 2 + 3.5}" text-anchor="middle">${esc(txt)}</text>`);
       }
     }
     P.push('</g>');
@@ -382,7 +397,7 @@ export class TimeChart {
       <div class="tt-t">${fmtDuration(t, { precise: true })}</div>
       <div><span class="tt-v">${d.sim.v[k].toFixed(3)} V</span>  <span class="tt-c">${c > 0 ? '+' : c < 0 ? '−' : ''}${fmtRate(Math.abs(c))}</span> <span class="tt-dim">${fmtAmps(Math.abs(c) * d.cell.capacityAh)}</span></div>
       <div class="tt-dim">SOC ${(d.sim.soc[k] * 100).toFixed(1)} %</div>
-      ${step ? `<div>Step ${ex.stepIndex + 1} · ${esc(STEP_TYPES[step.type]?.label ?? step.type)}${runs > 1 ? ` · run ${ex.pass}/${runs}` : ''}</div>
+      ${step ? `<div>Step ${ex.stepIndex + 1} · ${esc(STEP_TYPES[step.type]?.label ?? step.type)}${step.label ? ` · ${esc(step.label)}` : ''}${runs > 1 ? ` · run ${ex.pass}/${runs}` : ''}</div>
       <div class="tt-dim">${fmtDuration(ex.t1 - ex.t0, { precise: true })}, ended by ${esc(reasonText(ex.reason))}</div>` : ''}`;
     this.tip.hidden = false;
     const tw = this.tip.offsetWidth;

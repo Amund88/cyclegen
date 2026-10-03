@@ -12,6 +12,9 @@ export const STEP_TYPES = {
   CCCV_Chg:  { label: 'CC-CV charge', short: 'CCCV+',  kind: 'chg',  code: 7 },
   CCCV_DChg: { label: 'CC-CV discharge', short: 'CCCV−', kind: 'dchg', code: 20 },
   Cycle:     { label: 'Loop',         short: 'Loop',   kind: 'loop', code: 5 },
+  // Off the tester (e.g. degassing). Not a Neware step: the export splits into
+  // separate files here. Its time is only the assumed duration for the timeline.
+  Pause:     { label: 'Pause (off tester)', short: 'Pause', kind: 'pause', code: null },
   End:       { label: 'End',          short: 'End',    kind: 'end',  code: 6 },
   Unknown:   { label: 'Unsupported',  short: '?',      kind: 'unknown', code: null },
 };
@@ -43,6 +46,7 @@ export const STEP_FIELDS = {
   CCCV_Chg: [F.rate, F.voltHold, F.stopRate, F.time, F.cap],
   CCCV_DChg: [F.rate, F.voltHold, F.stopRate, F.time, F.cap],
   Cycle: [F.target, F.count],
+  Pause: [F.time],
   End: [],
   Unknown: [],
 };
@@ -75,6 +79,7 @@ export function defaultStep(type, cell) {
     case 'CCCV_Chg': return makeStep(type, { rate: 0.5, volt: cell.vMax, stopRate: 0.05 });
     case 'CCCV_DChg': return makeStep(type, { rate: 0.5, volt: cell.vMin, stopRate: 0.05 });
     case 'Cycle': return makeStep(type, { target: null, count: 10 });
+    case 'Pause': return makeStep(type, { time: 2 * 3600, label: 'Degassing' });
     default: return makeStep(type);
   }
 }
@@ -136,4 +141,22 @@ export function duplicateSteps(steps) {
     if (c.type === 'Cycle' && map.has(c.target)) c.target = map.get(c.target);
   }
   return copies;
+}
+
+// Split a protocol into the files a tester actually runs: one per stretch
+// between Pause steps. Returns [{ protocol, pause }] where pause is the Pause
+// step that ends the part (null for the last part).
+export function splitAtPauses(protocol) {
+  const parts = [];
+  let cur = [];
+  for (const s of protocol.steps) {
+    if (s.type === 'Pause') {
+      parts.push({ steps: cur, pause: s });
+      cur = [];
+    } else cur.push(s);
+  }
+  parts.push({ steps: cur, pause: null });
+  return parts
+    .filter((p) => p.steps.length)
+    .map((p) => ({ protocol: { ...protocol, steps: p.steps }, pause: p.pause }));
 }

@@ -26,6 +26,8 @@ export function describeStep(step, steps) {
     }
     case 'Unknown':
       return { main: `Neware type ${step.code}`, sub: 'not simulated' };
+    case 'Pause':
+      return { main: `off tester ${step.time > 0 ? fmtDuration(step.time) : ''}`.trim(), sub: 'export splits here' };
     default:
       return { main: STEP_TYPES[step.type]?.label ?? step.type, sub: '' };
   }
@@ -57,5 +59,6 @@ const REASONS = {
   invalid: 'invalid parameters',
   stuck: 'no limit reached in 60 days',
   budget: 'simulation budget',
+  pause: 'off tester',
 };
 export const reasonText = (r) => REASONS[r] ?? r;

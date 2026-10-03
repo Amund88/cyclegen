@@ -123,7 +123,7 @@ main { padding: 12px 24px 40px; }
 
 /* ---------- step table ---------- */
 .tablewrap { overflow-x: auto; }
-table.steps { width: 100%; min-width: 1180px; border-collapse: collapse; table-layout: fixed; }
+table.steps { width: 100%; min-width: 1240px; border-collapse: collapse; table-layout: fixed; }
 .steps th {
   font-weight: 500; font-size: 12px; color: var(--muted); text-align: left;
   height: 28px; padding: 0 8px; border-bottom: 1px solid #d9d9d9; white-space: nowrap;
@@ -161,10 +161,12 @@ table.steps { width: 100%; min-width: 1180px; border-collapse: collapse; table-l
 /* inline inputs: look like text until touched */
 .steps input.ci {
   font: 12.5px var(--mono); color: var(--ink);
-  width: 74px; height: 24px; padding: 0 5px; margin-left: -6px;
+  width: 66px; height: 24px; padding: 0 5px; margin-left: -6px;
   border: 1px solid transparent; border-radius: 3px; background: transparent;
 }
 .steps input.ci.ci-n { width: 52px; margin-left: 0; }
+.steps input.ci.ci-cap { width: 46px; }
+.steps input.ci.ci-time { width: 72px; }
 .steps tr:hover input.ci, .steps tr.selected input.ci { border-color: var(--line); background: #fff; }
 .steps input.ci:focus { outline: none; border-color: var(--ink); background: #fff; box-shadow: 0 0 0 2px rgba(17, 17, 17, .1); }
 .steps input.ci::placeholder { color: var(--ghost); }
@@ -173,7 +175,7 @@ table.steps { width: 100%; min-width: 1180px; border-collapse: collapse; table-l
   font: inherit; color: var(--ink); height: 24px; border: 1px solid transparent; border-radius: 3px;
   background: transparent; padding: 0 2px; margin-left: -3px; cursor: pointer;
 }
-.steps select.cs-type { max-width: 140px; }
+.steps select.cs-type { max-width: 150px; }
 .steps tr:hover select.cs, .steps tr.selected select.cs { border-color: var(--line); background: #fff; }
 .steps select.cs:focus { outline: none; border-color: var(--ink); }
 
@@ -291,3 +293,17 @@ table.steps { width: 100%; min-width: 1180px; border-collapse: collapse; table-l
   .actions select { display: none; }
   .cellrow, main { padding-left: 12px; padding-right: 12px; }
 }
+
+/* ---------- labels, pauses, formation panel ---------- */
+.steps td.lbl { color: var(--ink-2); }
+.steps input.ci.ci-label { font-family: var(--sans); width: 118px; }
+.steps tr.pause td.name { font-style: italic; }
+.kind-pause { background: repeating-linear-gradient(45deg, #fff 0 2px, #bbb 2px 3px); outline: 1px solid #ccc; }
+.formpanel { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin: 4px 0 12px; }
+.fp-title { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.fp-title b { font-weight: 600; color: var(--ink); }
+.fp-grid { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; align-items: center; }
+.fp-grid > span:nth-child(odd) { color: var(--muted); }
+.fp-grid i { font-style: normal; color: var(--muted); }
+.fp-grid .check { margin-right: 0; }
+.fp-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }

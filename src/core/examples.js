@@ -12,26 +12,56 @@ function base(name, cell, steps, remark = '') {
   return { ...emptyProtocol(), name, remark, steps, safety: safetyFor(cell) };
 }
 
+// Formation, as configurable as a process engineer needs it. Every phase is a
+// labelled step so it reads as wetting → formation → aging → (degassing) →
+// capacity check → storage SOC on the time axis.
+export const FORMATION_DEFAULTS = {
+  wettingH: 12,       // rest before the first charge
+  preRate: 0.05,      // C, gentle first charge (SEI)
+  prePct: 10,         // % of nominal for the gentle part; 0 = skip
+  formRate: 0.1,      // C, formation charge
+  formStop: 0.02,     // C, CV stop current
+  agingD: 3,          // days on aging rest
+  agingSocPct: 100,   // SOC during aging (discharges to it first if < 100)
+  degas: false,       // pouch cells: take off the tester after aging
+  degasH: 2,          // assumed time off the tester
+  checkCycles: 3,     // capacity check cycles
+  checkRate: 1 / 3,   // C
+  storeSocPct: 40,    // SOC to leave the cell at; 0 = end discharged
+};
+
+export function buildFormation(cell, options = {}) {
+  const o = { ...FORMATION_DEFAULTS, ...options };
+  const s = [];
+  if (o.wettingH > 0) s.push(makeStep('Rest', { time: o.wettingH * 3600, label: 'Wetting' }));
+  if (o.prePct > 0) s.push(makeStep('CC_Chg', { rate: o.preRate, volt: cell.vMax, cap: o.prePct / 100, label: 'Pre-charge' }));
+  s.push(makeStep('CCCV_Chg', { rate: o.formRate, volt: cell.vMax, stopRate: o.formStop, label: 'Formation charge' }));
+  s.push(makeStep('Rest', { time: 1800 }));
+  if (o.agingSocPct < 100) {
+    s.push(makeStep('CC_DChg', { rate: o.formRate, volt: cell.vMin, cap: (100 - o.agingSocPct) / 100, label: 'To aging SOC' }));
+  }
+  if (o.agingD > 0) s.push(makeStep('Rest', { time: o.agingD * 86400, label: 'Aging' }));
+  if (o.degas) s.push(makeStep('Pause', { time: o.degasH * 3600, label: 'Degassing' }));
+  if (o.checkCycles > 0) {
+    const first = makeStep('CC_DChg', { rate: o.checkRate, volt: cell.vMin, label: 'Capacity check' });
+    s.push(first);
+    s.push(makeStep('Rest', { time: 1800 }));
+    s.push(makeStep('CCCV_Chg', { rate: o.checkRate, volt: cell.vMax, stopRate: 0.05 }));
+    s.push(makeStep('Rest', { time: 1800 }));
+    if (o.checkCycles > 1) s.push(makeStep('Cycle', { target: first.id, count: o.checkCycles }));
+  }
+  if (o.storeSocPct < 100) {
+    s.push(makeStep('CC_DChg', { rate: o.checkRate, volt: cell.vMin, cap: o.storeSocPct > 0 ? (100 - o.storeSocPct) / 100 : undefined, label: o.storeSocPct > 0 ? 'Storage SOC' : 'Discharge' }));
+  }
+  for (const x of s) if (x.cap === undefined) delete x.cap;
+  const parts = [`${o.agingD} d aging`, o.degas ? 'degassing' : '', `${o.checkCycles}x capacity check`].filter(Boolean).join(', ');
+  return base('Formation', cell, s, parts);
+}
+
 export const EXAMPLES = {
   formation: {
-    label: 'Formation + capacity check',
-    build(cell) {
-      const s = [];
-      const f0 = makeStep('CCCV_Chg', { rate: 0.1, volt: cell.vMax, stopRate: 0.02 });
-      s.push(makeStep('Rest', { time: 4 * 3600 }));
-      s.push(f0);
-      s.push(makeStep('Rest', { time: 1800 }));
-      s.push(makeStep('CC_DChg', { rate: 0.1, volt: cell.vMin }));
-      s.push(makeStep('Rest', { time: 1800 }));
-      s.push(makeStep('Cycle', { target: f0.id, count: 2 }));
-      const c0 = makeStep('CCCV_Chg', { rate: 1 / 3, volt: cell.vMax, stopRate: 0.05 });
-      s.push(c0);
-      s.push(makeStep('Rest', { time: 1800 }));
-      s.push(makeStep('CC_DChg', { rate: 1 / 3, volt: cell.vMin }));
-      s.push(makeStep('Rest', { time: 1800 }));
-      s.push(makeStep('Cycle', { target: c0.id, count: 3 }));
-      return base('Formation', cell, s, '2x C/10 then 3x C/3');
-    },
+    label: 'Formation…',
+    build: (cell, options) => buildFormation(cell, options),
   },
   cycleLife: {
     label: 'Cycle life with periodic RPT',
