@@ -51,6 +51,15 @@ export function lint(protocol, cell, sim) {
       if (!usesCV(s.type) && !Number.isFinite(s.volt) && hasTerm) {
         add('warn', 'no-cutoff', `${label(i)}: no cutoff voltage — only the ${s.time > 0 ? 'time' : 'capacity'} limit stops it, whatever the cell voltage does.`, at);
       }
+      // A full charge should finish with a CV phase. A CC charge that stops at the
+      // max voltage (no time/capacity limit making it a deliberate partial charge)
+      // and isn't followed by a CV step leaves the cell short of full.
+      if (s.type === 'CC_Chg' && Number.isFinite(s.volt) && s.volt >= cell.vMax - 0.05 && !(s.time > 0) && !(s.cap > 0)) {
+        const next = steps[i + 1];
+        if (!next || !(next.type === 'CV_Chg' || next.type === 'CCCV_Chg')) {
+          add('warn', 'charge-no-cv', `${label(i)}: charge stops at ${fmtVolt(s.volt)} without a CV phase, so the cell is not fully charged. Use CC-CV charge (or follow it with a CV step).`, at);
+        }
+      }
       if (s.type.startsWith('CV_') && !(s.rate > 0)) {
         add('info', 'cv-no-limit', `${label(i)}: CV step with no current limit — inrush is limited only by the channel.`, at);
       }

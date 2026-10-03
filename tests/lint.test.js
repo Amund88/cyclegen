@@ -159,3 +159,20 @@ describe('lint: review regressions', () => {
     expect(c).toContain('no-safety');
   });
 });
+
+describe('lint: charges end with CV', () => {
+  it('warns when a CC charge stops at max voltage with no CV after it', () => {
+    const p = proto([makeStep('CC_Chg', { rate: 0.5, volt: 4.2 }), makeStep('Rest', { time: 600 })]);
+    expect(codes(check(p), 'warn')).toContain('charge-no-cv');
+  });
+  it('is fine for CC-CV, CC followed by CV, and deliberate partial (time/capacity) charges', () => {
+    const ok = [
+      [makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })],
+      [makeStep('CC_Chg', { rate: 0.5, volt: 4.2 }), makeStep('CV_Chg', { volt: 4.2, stopRate: 0.05 })],
+      [makeStep('CC_Chg', { rate: 0.5, volt: 4.2, time: 10 })],
+      [makeStep('CC_Chg', { rate: 0.5, volt: 4.2, cap: 0.1 })],
+      [makeStep('CC_Chg', { rate: 0.02, volt: 3.0 })],
+    ];
+    for (const steps of ok) expect(codes(lint(proto(steps), cell, null))).not.toContain('charge-no-cv');
+  });
+});
