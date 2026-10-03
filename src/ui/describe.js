@@ -43,3 +43,19 @@ export function parseRate(text, capacityAh) {
   if (m && capacityAh > 0) return (parseFloat(m[1]) * (m[2] === 'ma' ? 1e-3 : 1)) / capacityAh;
   return NaN;
 }
+
+const REASONS = {
+  voltage: 'cutoff voltage',
+  current: 'stop current',
+  time: 'time limit',
+  capacity: 'capacity limit',
+  'safety-upper': 'safety: upper voltage',
+  'safety-lower': 'safety: lower voltage',
+  'safety-current': 'safety: current',
+  runaway: 'runaway (cutoff unreachable)',
+  'no-limit': 'no end condition',
+  invalid: 'invalid parameters',
+  stuck: 'no limit reached in 60 days',
+  budget: 'simulation budget',
+};
+export const reasonText = (r) => REASONS[r] ?? r;

@@ -5,12 +5,13 @@ Two tools on one time axis:
 - **Build** — assemble a protocol visually and export a Neware BTS7 step file (`.xml`).
 - **Inspect a file** — open an existing Neware step file and see what it will actually do, with bugs flagged.
 
-Both views simulate the protocol on a simple cell model and plot **voltage and current against time**.
-A step lane under the plot shows which step runs when, and issue markers sit at the moment a problem happens.
+Both views show the protocol as a **step table** and simulate it on a simple cell model, plotting
+**voltage and current against time**: the whole run (zoom and pan), and a zoom on the selected step's run.
+Problems are listed as notes directly under the step they belong to and marked on the time axis.
 
 All currents are **C-rates relative to the cell**: enter `0.5`, `C/3`, or even `1.5A` / `150mA` and it is
-converted to C with the nominal capacity in the side panel. Amps are only used in the exported file and
-shown alongside as a hint. In Inspect, file currents (A) are converted to C with the same capacity, so set
+converted to C with the nominal capacity in the cell row. Amps are only used in the exported file and shown
+next to each value as a hint. In Inspect, file currents (A) are converted to C with the same capacity, so set
 the capacity of the cell the file was written for.
 
 ## Using it
@@ -22,25 +23,26 @@ npm test
 npm run build
 ```
 
-**Build view**
+**Build**
 
-- Add steps from the palette (inserted after the selection) or the `+` slots between cards. Drag cards to reorder.
-- Shift-click a range of steps, then **Wrap in loop**. Loops point at their start step by id, so moving or
-  deleting steps never silently retargets a loop. Brackets above the cards show loop spans and counts.
-- Click a point on the chart to select the step running at that time; selecting a step highlights every run
-  of it on the chart.
-- Time fields accept `90s`, `30m`, `1h30m`, `2d`, `1:30:00`.
-- Undo/redo, duplicate (`Ctrl+D`), delete (`Del`), arrow keys to move the selection.
-- The draft is kept in browser storage.
+- The table is the editor. Click a value and type; `Enter` commits and moves down, `↑`/`↓` move between rows,
+  `Esc` reverts. Time accepts `90s`, `30m`, `1h30m`, `2d`, `1:30:00`; capacity limits are % of nominal.
+- Add steps with the links under the table (inserted after the selected row). Change a step's type with its
+  type menu; values that still apply are kept.
+- Row actions on hover: move up/down, duplicate, delete. Keyboard: `Del`, `Ctrl+D`, `Alt+↑/↓` to move,
+  `↑/↓` to select, `Shift` to extend, `Ctrl+Z` / `Ctrl+Shift+Z`.
+- Shift-click a range of rows, then **Wrap in loop**. Loops point at their start step by id, so moving or
+  deleting steps never silently retargets a loop; brackets in the left gutter show loop spans.
+- Click the chart to select the step running at that moment. The draft is kept in browser storage.
 
-**Inspect view**
+**Inspect**
 
-- Drop or open a `.xml` step file (read locally, nothing is uploaded), or use **Try a buggy example**.
-- The step table shows the raw values from the file next to what they mean in C, V and seconds, how many times
-  each step ran, how long it took and **what ended it** (cutoff voltage, stop current, time limit, safety trip…).
-- **Edit in builder →** copies the file into the Build view.
+- Drop or open a `.xml` step file (read locally, nothing is uploaded), or use **Buggy example**.
+- Each row shows the raw values from the file under what they mean in C, V and seconds, plus how many times
+  the step ran, how long it took and **what ended it** (cutoff voltage, stop current, time limit, safety trip…).
+- Click a note to jump to the step and the moment it goes wrong. **Edit in Build** copies the file into Build.
 
-**Run past safety trips** (side panel): off, the simulation stops where the channel would stop the test.
+**Run past safety trips** (status line): off, the simulation stops where the channel would stop the test.
 On, it keeps going and records each trip, which is how you find the second and third bug in one pass.
 
 ## What the checks catch
@@ -98,7 +100,7 @@ Still to confirm against BTS itself:
 ```
 src/core/      cell model, protocol model, simulator, checks, examples (no DOM)
 src/neware/    Neware XML read/write
-src/ui/        time chart, builder strip/inspector, side panel, step table
+src/ui/        step table, time chart (SVG), labels
 src/main.js    app state, undo, persistence, wiring
 tests/         vitest: simulator, checks, Neware round-trip, parsing
 reference/     original Python writer, kept for unit provenance
