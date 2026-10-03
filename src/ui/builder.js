@@ -297,7 +297,7 @@ export function renderInspector(el, { protocol, sim, issues, selected, cell }, a
     else if (role === 'target') value = raw || null;
     else if (role === 'count') value = raw === '' ? null : Math.round(Number(raw));
     else value = raw === '' ? null : Number(raw);
-    if (value != null && Number.isNaN(value)) {
+    if (value != null && !Number.isFinite(value)) {
       input.classList.add('invalid');
       return;
     }

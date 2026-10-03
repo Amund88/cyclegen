@@ -92,29 +92,42 @@ export function lint(protocol, cell, sim) {
   }
 
   // ---- safety window vs. the protocol ----
-  const sf = protocol.safety ?? {};
-  const chargeVs = steps.filter((s) => isCharge(s.type) && Number.isFinite(s.volt)).map((s) => s.volt);
-  const dchgVs = steps.filter((s) => s.type in STEP_TYPES && STEP_TYPES[s.type].kind === 'dchg' && Number.isFinite(s.volt)).map((s) => s.volt);
-  const anyStepSafety = steps.some((s) => s.safety);
-  if (!anyStepSafety) {
+  // Checked per effective window: files can carry different limits per step.
+  const windowOf = (st) => st.safety ?? protocol.safety ?? {};
+  const groups = new Map();
+  steps.forEach((st, i) => {
+    if (!isCurrentStep(st.type)) return;
+    const w = windowOf(st);
+    const key = `${w.vUpper}|${w.vLower}|${w.cUpper}`;
+    if (!groups.has(key)) groups.set(key, { w, idx: [] });
+    groups.get(key).idx.push(i);
+  });
+  if (!groups.size) groups.set('global', { w: protocol.safety ?? {}, idx: [] });
+  const perStep = groups.size > 1;
+  for (const { w: sf, idx } of groups.values()) {
+    const gSteps = idx.map((i) => steps[i]);
+    const where = perStep ? `Steps ${idx.map((i) => i + 1).join(', ')}: ` : '';
+    const at = perStep ? { stepIndex: idx[0] } : {};
+    const chargeVs = gSteps.filter((st) => isCharge(st.type) && Number.isFinite(st.volt)).map((st) => st.volt);
+    const dchgVs = gSteps.filter((st) => STEP_TYPES[st.type]?.kind === 'dchg' && Number.isFinite(st.volt)).map((st) => st.volt);
     if (!Number.isFinite(sf.vUpper) && !Number.isFinite(sf.vLower)) {
-      add('warn', 'no-safety', 'No voltage safety limits. A wrong cutoff will over- or under-charge the cell instead of stopping the test.');
+      add('warn', 'no-safety', `${where}No voltage safety limits. A wrong cutoff will over- or under-charge the cell instead of stopping the test.`, at);
     }
     if (Number.isFinite(sf.vUpper) && chargeVs.length) {
       const top = Math.max(...chargeVs);
-      if (sf.vUpper <= top + V_TOL) add('error', 'safety-at-target', `Safety upper ${fmtVolt(sf.vUpper)} is at or below the highest charge voltage ${fmtVolt(top)}: it trips at the end of the first charge.`);
-      else if (sf.vUpper - top < SAFETY_MARGIN) add('warn', 'safety-tight', `Safety upper ${fmtVolt(sf.vUpper)} is only ${((sf.vUpper - top) * 1000).toFixed(0)} mV above the charge voltage; CV overshoot or noise can trip it.`);
+      if (sf.vUpper <= top + V_TOL) add('error', 'safety-at-target', `${where}Safety upper ${fmtVolt(sf.vUpper)} is at or below the highest charge voltage ${fmtVolt(top)}: it trips at the end of the first charge.`, at);
+      else if (sf.vUpper - top < SAFETY_MARGIN) add('warn', 'safety-tight', `${where}Safety upper ${fmtVolt(sf.vUpper)} is only ${((sf.vUpper - top) * 1000).toFixed(0)} mV above the charge voltage; CV overshoot or noise can trip it.`, at);
     }
     if (Number.isFinite(sf.vLower) && dchgVs.length) {
       const bottom = Math.min(...dchgVs);
-      if (sf.vLower >= bottom - V_TOL) add('error', 'safety-at-target', `Safety lower ${fmtVolt(sf.vLower)} is at or above the lowest discharge cutoff ${fmtVolt(bottom)}: it trips at the end of the first discharge.`);
-      else if (bottom - sf.vLower < SAFETY_MARGIN) add('warn', 'safety-tight', `Safety lower ${fmtVolt(sf.vLower)} is only ${((bottom - sf.vLower) * 1000).toFixed(0)} mV below the discharge cutoff.`);
+      if (sf.vLower >= bottom - V_TOL) add('error', 'safety-at-target', `${where}Safety lower ${fmtVolt(sf.vLower)} is at or above the lowest discharge cutoff ${fmtVolt(bottom)}: it trips at the end of the first discharge.`, at);
+      else if (bottom - sf.vLower < SAFETY_MARGIN) add('warn', 'safety-tight', `${where}Safety lower ${fmtVolt(sf.vLower)} is only ${((bottom - sf.vLower) * 1000).toFixed(0)} mV below the discharge cutoff.`, at);
     }
-    if (Number.isFinite(sf.vUpper) && sf.vUpper > cell.vMax + 0.15) add('warn', 'safety-loose', `Safety upper ${fmtVolt(sf.vUpper)} is far above the cell max ${fmtVolt(cell.vMax)} and won't protect it.`);
-    if (Number.isFinite(sf.vLower) && sf.vLower < cell.vMin - 0.3) add('warn', 'safety-loose', `Safety lower ${fmtVolt(sf.vLower)} is far below the cell min ${fmtVolt(cell.vMin)} and won't protect it.`);
+    if (Number.isFinite(sf.vUpper) && sf.vUpper > cell.vMax + 0.15) add('warn', 'safety-loose', `${where}Safety upper ${fmtVolt(sf.vUpper)} is far above the cell max ${fmtVolt(cell.vMax)} and won't protect it.`, at);
+    if (Number.isFinite(sf.vLower) && sf.vLower < cell.vMin - 0.3) add('warn', 'safety-loose', `${where}Safety lower ${fmtVolt(sf.vLower)} is far below the cell min ${fmtVolt(cell.vMin)} and won't protect it.`, at);
     if (Number.isFinite(sf.cUpper)) {
-      const maxRate = Math.max(0, ...steps.filter((s) => isCurrentStep(s.type)).map((s) => s.rate || 0));
-      if (sf.cUpper <= maxRate) add('error', 'safety-at-target', `Current safety ${fmtRate(sf.cUpper)} is at or below a programmed current (${fmtRate(maxRate)}).`);
+      const maxRate = Math.max(0, ...gSteps.map((st) => st.rate || 0));
+      if (maxRate > 0 && sf.cUpper <= maxRate) add('error', 'safety-at-target', `${where}Current safety ${fmtRate(sf.cUpper)} is at or below a programmed current (${fmtRate(maxRate)}).`, at);
     }
   }
 
@@ -159,9 +172,17 @@ function lintRun(protocol, cell, sim, add, label) {
 
     const immediate = list.filter((e) => e.t1 - e.t0 < IMMEDIATE_S && ['voltage', 'current', 'capacity'].includes(e.reason));
     if (immediate.length) {
-      const why = immediate[0].reason === 'current'
-        ? `the cell is already at/over ${fmtVolt(s.volt)} so the current is below the stop current`
-        : `the cutoff ${fmtVolt(s.volt)} is already met when it starts (cell at ${fmtVolt(immediate[0].vEnd)})`;
+      const cellAt = fmtVolt(immediate[0].vEnd);
+      let why;
+      if (immediate[0].reason === 'current' && s.rate > 0 && s.stopRate >= s.rate) {
+        why = 'the stop current is at or above the current limit';
+      } else if (immediate[0].reason === 'current') {
+        why = `the cell (at ${cellAt}) is already ${isCharge(s.type) ? 'at/above' : 'at/below'} ${fmtVolt(s.volt)}, so the current is below the stop current`;
+      } else if (immediate[0].reason === 'capacity') {
+        why = 'the capacity limit is met when it starts';
+      } else {
+        why = `the cutoff ${fmtVolt(s.volt)} is already met when it starts (cell at ${cellAt})`;
+      }
       add('warn', 'immediate', `${label(idx)}: ends immediately in ${of(immediate.length)} — ${why}.`, { stepIndex: idx, t: immediate[0].t0 });
     }
 
@@ -172,9 +193,10 @@ function lintRun(protocol, cell, sim, add, label) {
         const what = usesCV(s.type) ? 'stop current' : 'cutoff voltage';
         add('info', 'limit-first', `${label(idx)}: the ${byTime[0].reason} limit ended the step before its ${what} in ${of(byTime.length)}.`, { stepIndex: idx, t: byTime[0].t0 });
       }
-      const over = list.find((e) => e.peakSoc > 1.02);
+      // Only blame the step that moved SOC out of range, not the one after it.
+      const over = isCharge(s.type) && list.find((e) => e.peakSoc > 1.02 && e.peakSoc > e.socStart + 1e-9);
       if (over) add('error', 'overcharge', `${label(idx)}: charges the cell to ${(over.peakSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: over.t0 });
-      const under = list.find((e) => e.minSoc < -0.02);
+      const under = !isCharge(s.type) && list.find((e) => e.minSoc < -0.02 && e.minSoc < e.socStart - 1e-9);
       if (under) add('error', 'overdischarge', `${label(idx)}: discharges the cell to ${(under.minSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: under.t0 });
       if (list.some((e) => e.inrush)) add('warn', 'inrush', `${label(idx)}: CV current hits the 10C placeholder limit — set a current limit.`, { stepIndex: idx });
     }

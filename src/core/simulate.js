@@ -57,8 +57,12 @@ export function simulate(protocol, cell, options = {}) {
     const capLim = step.cap > 0 ? step.cap : Infinity;
     const rateLim = step.rate > 0 ? step.rate : mode === 'cv' ? CV_DEFAULT_LIMIT : 0;
     const safety = safetyFor(step);
+    const tau = Math.max(cell.tau, 1e-6); // tau <= 0 would make exp(-h/tau) NaN
 
     const t0 = st.t;
+    // Absolute end time: comparing elapsed time against the limit stalls once
+    // st.t is large enough that tiny remainders no longer change it (~194 days).
+    const tEnd = t0 + timeLim;
     const soc0 = st.soc;
     const sampleStart = T.length;
     const exec = {
@@ -88,14 +92,14 @@ export function simulate(protocol, cell, options = {}) {
       if (mode === 'cc') return sign * rateLim;
       // CV: solve V(t+h) = Vhold implicitly (OCV linearised over the interval) so
       // stiff OCV regions don't oscillate; then clamp to the current limit.
-      const e = Math.exp(-h / cell.tau);
+      const e = Math.exp(-h / tau);
       const k = Math.max(ocvSlope(cell, s.soc), 0);
       let i = (step.volt - ocv(cell, s.soc) - s.vrc * e) / (cell.r0 + (k * h) / 3600 + cell.r1 * (1 - e));
       i = chg ? Math.min(Math.max(i, 0), rateLim) : Math.max(Math.min(i, 0), -rateLim);
       return i;
     };
     const advance = (s, i, h) => {
-      const e = Math.exp(-h / cell.tau);
+      const e = Math.exp(-h / tau);
       return { t: s.t + h, soc: s.soc + (i * h) / 3600, vrc: i * cell.r1 + (s.vrc - i * cell.r1) * e };
     };
 
@@ -128,6 +132,7 @@ export function simulate(protocol, cell, options = {}) {
     let i = currentFor(st, 0);
     let ev = evalAll(st, i);
     push(st.t, ev.v, i, st.soc);
+    if (!Number.isFinite(i) || !Number.isFinite(ev.v)) return finish('invalid');
     noteSafety(ev.v, i);
     if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
     const startHit = ev.g.findIndex((g) => g >= 0);
@@ -145,7 +150,8 @@ export function simulate(protocol, cell, options = {}) {
         const slope = Math.max(ocvSlope(cell, st.soc), 0.05);
         dtMax = Math.min(60, 18 / rate, 36 / (slope * rate));
       }
-      let h = Math.min(dt, dtMax, timeLim - elapsed);
+      let h = Math.min(dt, dtMax, tEnd - st.t);
+      const toEnd = h === tEnd - st.t;
       if (mode === 'cc' && capLim < Infinity) {
         h = Math.min(h, Math.max(((capLim - Math.abs(st.soc - soc0)) * 3600) / rateLim, 1e-3));
       }
@@ -182,6 +188,10 @@ export function simulate(protocol, cell, options = {}) {
         ev = evalAll(next, i);
       }
 
+      if (hit < 0 && toEnd) next.t = tEnd;
+      if (!Number.isFinite(i) || !Number.isFinite(ev.v)) return finish('invalid');
+      if (hit < 0 && !(next.t > prev.t)) return finish(timeLim < Infinity ? 'time' : 'stuck');
+
       throughput += Math.abs(next.soc - prev.soc);
       Object.assign(st, next);
       if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
@@ -191,8 +201,9 @@ export function simulate(protocol, cell, options = {}) {
       noteSafety(ev.v, i);
 
       if (hit >= 0) return finish(conds[hit][0]);
-      if (st.t - t0 >= timeLim - 1e-9) return finish('time');
-      if (st.t - t0 >= lim.maxStepTime) return finish('stuck');
+      if (st.t >= tEnd) return finish('time');
+      // Only steps without a time limit can be stuck; long rests are legitimate.
+      if (timeLim === Infinity && st.t - t0 >= lim.maxStepTime) return finish('stuck');
     }
   }
 
@@ -200,12 +211,16 @@ export function simulate(protocol, cell, options = {}) {
   const counters = new Map();
   let pc = 0;
   let execTotal = 0;
+  let jumps = 0; // loop/skip passes, so a loop over only unsupported steps can't spin forever
+  const skipped = new Set();
 
   while (pc < steps.length) {
     const step = steps[pc];
     if (step.type === 'End') { stopped = 'end-step'; break; }
+    if ((jumps += 1) > lim.maxExecs * 5) { stopped = 'budget'; break; }
     if (step.type === 'Unknown') {
-      events.push({ kind: 'skipped', t: st.t, stepIndex: pc });
+      if (!skipped.has(pc)) events.push({ kind: 'skipped', t: st.t, stepIndex: pc });
+      skipped.add(pc);
       pc += 1;
       continue;
     }
@@ -213,7 +228,8 @@ export function simulate(protocol, cell, options = {}) {
       const target = indexOfId(steps, step.target);
       const count = Math.floor(step.count);
       if (target < 0 || target >= pc || !(count >= 1)) {
-        events.push({ kind: 'bad-loop', t: st.t, stepIndex: pc });
+        if (!skipped.has(pc)) events.push({ kind: 'bad-loop', t: st.t, stepIndex: pc });
+        skipped.add(pc);
         pc += 1;
         continue;
       }

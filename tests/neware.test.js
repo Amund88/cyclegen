@@ -129,3 +129,57 @@ describe('neware reader', () => {
     expect(() => readNeware('<root><foo/></root>')).toThrow(/Not a Neware step file/);
   });
 });
+
+describe('neware: import -> export keeps what the model does not represent', () => {
+  const base = writeNeware({
+    ...emptyProtocol(),
+    steps: [makeStep('CC_DChg', { rate: 0.5, volt: 2.5 }), makeStep('Rest', { time: 60 })],
+    safety: { vUpper: 4.25, vLower: 2.4 },
+  }, cell);
+
+  it('keeps pulse/sim definitions, extra limits, protections, header and record current', () => {
+    const block1 = base.split('<Step1 ')[1].split('</Step1>')[0];
+    const edited = base.replace(block1, block1
+      .replace('<Pow Is_Select="0" Value="0" />', '<Pow Is_Select="1" Value="5000" />')
+      .replace('<Param1 Is_Select="0" Value="0" />', '<Param1 Is_Select="1" Value="7" />')
+      .replace(/<Lower Is_Select="0" Value="0" \/>(\s*<\/Curr>)/, '<Lower Is_Select="1" Value="100" />$1')
+      .replace('<Delay_Time Is_Select="0" Value="0" />', '<Delay_Time Is_Select="1" Value="2000" />')
+      .replace('<Sim_FilePath Value="" />', '<Sim_FilePath Value="C:\\drive.csv" />')
+      .replace('<Pulse_Mode Value="0" />', '<Pulse_Mode Value="2" />')
+      .replace(/<Record>\s*<Main>\s*<Time Is_Select="1" Value="10000" \/>\s*<Volt Is_Select="1" Value="100" \/>\s*<Curr Is_Select="0" Value="0" \/>/,
+        (m) => m.replace('<Curr Is_Select="0" Value="0" />', '<Curr Is_Select="1" Value="30000" />')))
+      .replace('<Creator Value="" />', '<Creator Value="lab A" />')
+      .replace(/<Remark Value="[^"]*" \/>/, '<Remark Value="keep me" />');
+    const again = writeNeware(fileToProtocol(readNeware(edited), cell.capacityAh, 'x'), cell);
+    const out1 = again.split('<Step1 ')[1].split('</Step1>')[0];
+    expect(out1).toContain('<Pow Is_Select="1" Value="5000" />');
+    expect(out1).toContain('<Param1 Is_Select="1" Value="7" />');
+    expect(out1).toContain('<Lower Is_Select="1" Value="100" />');
+    expect(out1).toContain('<Delay_Time Is_Select="1" Value="2000" />');
+    expect(out1).toContain('<Sim_FilePath Value="C:\\drive.csv" />');
+    expect(out1).toContain('<Pulse_Mode Value="2" />');
+    expect(out1).toContain('<Curr Is_Select="1" Value="30000" />');
+    expect(again).toContain('<Creator Value="lab A" />');
+    expect(again).toContain('<Remark Value="keep me" />');
+  });
+
+  it('per-step safety: loop steps are ignored and new steps inherit the first window', () => {
+    const a = makeStep('CC_Chg', { rate: 0.5, volt: 4.2 });
+    const xml = writeNeware({
+      ...emptyProtocol(),
+      steps: [a, makeStep('CC_DChg', { rate: 0.5, volt: 2.5 }), makeStep('Cycle', { target: a.id, count: 2 })],
+      safety: { vUpper: 4.25, vLower: 2.4 },
+    }, cell)
+      // a loop step with no protection must not switch the file to per-step mode
+      .replace(/(<Step3 [\s\S]*?<Volt>\s*)<Upper Is_Select="1" Value="42500" \/>\s*<Lower Is_Select="1" Value="24000" \/>/,
+        '$1<Upper Is_Select="0" Value="0" />\n<Lower Is_Select="0" Value="0" />');
+    const p = fileToProtocol(readNeware(xml), cell.capacityAh);
+    expect(p.steps.some((s) => s.safety)).toBe(false);
+    expect(p.safety.vUpper).toBeCloseTo(4.25, 6);
+
+    const mixed = xml.replace('<Upper Is_Select="1" Value="42500" />', '<Upper Is_Select="1" Value="43000" />');
+    const q = fileToProtocol(readNeware(mixed), cell.capacityAh);
+    expect(q.safety.vUpper).toBeCloseTo(4.3, 6);
+    expect(q.steps[2].safety).toBeUndefined();
+  });
+});

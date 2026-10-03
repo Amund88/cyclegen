@@ -39,3 +39,12 @@ describe('rates', () => {
     expect(fmtRate(2)).toBe('2C');
   });
 });
+
+describe('input parsing: review regressions', () => {
+  it('rejects C/0 and accepts min/sec units', () => {
+    expect(parseRate('C/0', 3)).toBeNaN();
+    expect(parseDuration('30min')).toBe(1800);
+    expect(parseDuration('45sec')).toBe(45);
+    expect(parseDuration('1h 30min')).toBe(5400);
+  });
+});

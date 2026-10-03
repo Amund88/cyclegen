@@ -26,7 +26,7 @@ export function parseDuration(text) {
     const parts = str.split(':').map(Number);
     return parts.reduce((acc, p) => acc * 60 + p, 0);
   }
-  const re = /(\d+(?:\.\d+)?)\s*(d|h|m|min|s|sec)/g;
+  const re = /(\d+(?:\.\d+)?)\s*(min|sec|d|h|m|s)/g;
   const scale = { d: 86400, h: 3600, m: 60, min: 60, s: 1, sec: 1 };
   let total = 0;
   let consumed = '';

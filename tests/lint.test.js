@@ -135,3 +135,25 @@ describe('examples', () => {
     for (const code of ['safety-at-target', 'immediate', 'overdischarge', 'no-cutoff', 'loop-once']) expect(c).toContain(code);
   });
 });
+
+describe('lint: review regressions', () => {
+  it('overcharge is blamed on the step that caused it, not the next one', () => {
+    const p = proto([makeStep('CC_Chg', { rate: 1, time: 3600 }), makeStep('CC_DChg', { rate: 0.5, volt: 2.5 })], { vUpper: null, vLower: null });
+    const over = check(p).filter((i) => i.code === 'overcharge');
+    expect(over.map((i) => i.stepIndex)).toEqual([0]);
+  });
+
+  it('immediate CV discharge says the cell is below the hold voltage', () => {
+    const p = proto([makeStep('CC_DChg', { rate: 0.5, volt: 2.6 }), makeStep('CCCV_DChg', { rate: 0.5, volt: 3.0, stopRate: 0.05 })]);
+    const imm = check(p).find((i) => i.code === 'immediate' && i.stepIndex === 1);
+    expect(imm?.message).toMatch(/at\/below 3\.000 V/);
+  });
+
+  it('per-step safety windows are still checked', () => {
+    const a = makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05, safety: { vUpper: 4.2, vLower: 2.4 } });
+    const b = makeStep('CC_DChg', { rate: 0.5, volt: 2.5, safety: { vUpper: null, vLower: null } });
+    const c = codes(lint(proto([a, b]), cell, null));
+    expect(c).toContain('safety-at-target');
+    expect(c).toContain('no-safety');
+  });
+});

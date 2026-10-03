@@ -36,7 +36,7 @@ export function parseRate(text, capacityAh) {
   const s = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '');
   if (s === '') return null;
   let m = s.match(/^c\/(\d+(?:\.\d+)?)$/);
-  if (m) return 1 / parseFloat(m[1]);
+  if (m) { const d = parseFloat(m[1]); return d > 0 ? 1 / d : NaN; }
   m = s.match(/^(\d*\.?\d+)c?$/);
   if (m) return parseFloat(m[1]);
   m = s.match(/^(\d*\.?\d+)(ma|a)$/);

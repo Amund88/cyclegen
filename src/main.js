@@ -4,6 +4,7 @@ import {
   emptyProtocol, defaultStep, makeStep, indexOfId, cloneProtocol, duplicateSteps, STEP_FIELDS,
 } from './core/protocol.js';
 import { lint, summarize } from './core/lint.js';
+import { simulate } from './core/simulate.js';
 import { EXAMPLES } from './core/examples.js';
 import { writeNeware, readNeware, fileToProtocol } from './neware/format.js';
 import { createRunner } from './runner.js';
@@ -165,6 +166,13 @@ function commit(mutator) {
   changed();
 }
 
+// Replace the protocol's contents in place (commit mutates B.protocol), dropping
+// keys the new one doesn't have, e.g. an imported file's creator.
+function replaceWith(target, source) {
+  for (const k of Object.keys(target)) delete target[k];
+  Object.assign(target, source);
+}
+
 function selectedIndices() {
   return B.protocol.steps.map((s, i) => (B.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
 }
@@ -239,6 +247,9 @@ const actions = {
         if (old[k] !== undefined) fresh[k] = old[k];
       }
       fresh.id = old.id;
+      // Per-step protection and file passthrough data belong to the step, not its type.
+      if (old.safety) fresh.safety = { ...old.safety };
+      if (old.keep) fresh.keep = { ...old.keep, limit: undefined };
       p.steps[i] = fresh;
     });
   },
@@ -303,8 +314,21 @@ const actions = {
     cellChanged();
   },
   updateCell(patch) {
-    state.cell = { ...state.cell, ...patch };
-    if (state.cell.vMin >= state.cell.vMax) toast('Min voltage must be below max voltage.', 'error');
+    const next = { ...state.cell, ...patch };
+    const bad = [
+      [!(next.capacityAh > 0), 'Capacity must be > 0 Ah.'],
+      [!(next.vMin < next.vMax), 'Min voltage must be below max voltage.'],
+      [!(next.tau > 0), 'Relaxation τ must be > 0 s.'],
+      [!(next.r0 >= 0 && next.r1 >= 0), 'Resistances must be ≥ 0.'],
+      [!(next.maxChargeC >= 0 && next.maxDischargeC >= 0), 'Max rates must be ≥ 0.'],
+      [!(next.initialSoc >= 0 && next.initialSoc <= 1), 'Starting SOC must be 0–100 %.'],
+    ].find(([cond]) => cond);
+    if (bad) {
+      toast(bad[1], 'error');
+      rerender(); // put the old value back in the field
+      return;
+    }
+    state.cell = next;
     cellChanged();
   },
   updateSafety(patch) {
@@ -359,37 +383,51 @@ function changed() {
 }
 
 let simTimer = null;
+let simGen = 0;
+const snapshotKey = (protocol, cell, options) => JSON.stringify([protocol, cell, options]);
+
 function simulateBuild() {
   clearTimeout(simTimer);
   simTimer = setTimeout(async () => {
+    const gen = ++simGen; // a newer request (even an empty one) supersedes this one
     const protocol = cloneProtocol(B.protocol);
     const cell = { ...state.cell };
-    if (!protocol.steps.length) {
-      B.sim = null;
-      B.issues = lint(protocol, cell, null);
-      withFocus(renderBuild);
-      return;
+    const options = { ...state.options };
+    let sim = null;
+    let issues;
+    if (protocol.steps.length) {
+      try {
+        sim = await runBuild(protocol, cell, options);
+        if (gen !== simGen) return;
+        issues = lint(protocol, cell, sim);
+      } catch (err) {
+        if (gen !== simGen) return;
+        issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
+      }
+    } else {
+      issues = lint(protocol, cell, null);
     }
-    try {
-      const sim = await runBuild(protocol, cell, state.options);
-      B.sim = sim;
-      B.issues = lint(B.protocol, state.cell, sim);
-    } catch (err) {
-      B.sim = null;
-      B.issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
-    }
-    withFocus(renderBuild);
+    B.sim = sim;
+    B.issues = issues;
+    B.lintedFor = snapshotKey(protocol, cell, options);
+    // Don't rebuild the step form under the user's cursor; refresh it when they leave it.
+    const editing = $('#inspector').contains(document.activeElement);
+    B.inspectorStale = editing;
+    withFocus(() => renderBuild({ keepInspector: editing }));
   }, 60);
 }
 
 // ---------------- build: render ----------------
 
-function renderBuild() {
+function renderBuild({ keepInspector = false } = {}) {
   const ctx = { protocol: B.protocol, sim: B.sim, issues: B.issues, selected: B.selected, cell: state.cell };
   const nameInput = $('#proto-name');
   if (document.activeElement !== nameInput) nameInput.value = B.protocol.name;
   renderStrip($('#strip'), ctx, actions);
-  renderInspector($('#inspector'), ctx, actions);
+  if (!keepInspector) {
+    renderInspector($('#inspector'), ctx, actions);
+    B.inspectorStale = false;
+  }
   renderIssues($('#issues-build'), B.issues, { onPick: pickIssue });
   buildChart.setData({ sim: B.sim, cell: state.cell, safety: B.protocol.safety, issues: B.issues, steps: B.protocol.steps });
   buildChart.setSelection(selectedIndices());
@@ -524,6 +562,9 @@ function download(text, name) {
 
 // ---------------- events ----------------
 
+$('#inspector').addEventListener('focusout', (e) => {
+  if (B.inspectorStale && !$('#inspector').contains(e.relatedTarget)) setTimeout(() => withFocus(renderBuild));
+});
 document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 renderPalette($('#palette'), actions);
 
@@ -533,13 +574,13 @@ $('#example-select').addEventListener('change', (e) => {
   e.target.value = '';
   if (!ex) return;
   const p = ex.build(state.cell);
-  commit((cur) => Object.assign(cur, p));
+  commit((cur) => replaceWith(cur, p));
   B.selected = new Set();
   renderBuild();
   buildChart.fit();
 });
 $('#btn-clear').addEventListener('click', () => {
-  commit((p) => Object.assign(p, emptyProtocol()));
+  commit((p) => replaceWith(p, emptyProtocol()));
   B.selected = new Set();
   renderBuild();
 });
@@ -558,11 +599,13 @@ $('#file-input').addEventListener('change', (e) => {
     try {
       const file = readNeware(text);
       const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
-      commit((cur) => Object.assign(cur, p));
+      commit((cur) => replaceWith(cur, p));
       B.selected = new Set();
       renderBuild();
       buildChart.fit();
-      toast(`Imported ${file.steps.length} steps; currents converted at ${state.cell.capacityAh} Ah.`);
+      const msg = `Imported ${file.steps.length} steps; currents converted at ${state.cell.capacityAh} Ah.`;
+      if (file.warnings.length) toast(`${msg} ${file.warnings.join(' ')}`, 'error');
+      else toast(msg);
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -572,7 +615,10 @@ $('#file-input').addEventListener('change', (e) => {
 $('#btn-export').addEventListener('click', () => {
   const p = B.protocol;
   if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
-  const errors = B.issues.filter((x) => x.severity === 'error').length;
+  // The last background result may predate the latest edit: check what is being exported.
+  const fresh = B.lintedFor === snapshotKey(p, state.cell, state.options);
+  const issues = fresh ? B.issues : lint(p, state.cell, simulate(cloneProtocol(p), { ...state.cell }, state.options));
+  const errors = issues.filter((x) => x.severity === 'error').length;
   if (errors && !window.confirm(`This protocol has ${errors} error(s). Export anyway?`)) return;
   const name = `${(p.name || 'protocol').replace(/[^\w.-]+/g, '_')}.xml`;
   download(writeNeware(p, state.cell), name);
@@ -586,7 +632,7 @@ $('#btn-inspect-example').addEventListener('click', () => {
 $('#btn-to-build').addEventListener('click', () => {
   if (!I.protocol) return;
   const p = cloneProtocol(I.protocol);
-  commit((cur) => Object.assign(cur, p));
+  commit((cur) => replaceWith(cur, p));
   B.selected = new Set();
   setTab('build');
   buildChart.fit();

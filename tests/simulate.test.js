@@ -108,3 +108,43 @@ describe('simulate', () => {
     expect(sim.stopped).toBe('end-step');
   });
 });
+
+describe('simulate: robustness', () => {
+  it('long calendar-aging loops run to the end (no float stall past ~194 days)', () => {
+    const rpt = makeStep('CCCV_Chg', { rate: 1 / 3, volt: 4.2, stopRate: 0.05 });
+    const sim = simulate(proto([
+      rpt, makeStep('Rest', { time: 3600 }), makeStep('CC_DChg', { rate: 1 / 3, volt: 2.5 }), makeStep('Rest', { time: 3600 }),
+      makeStep('CC_Chg', { rate: 1 / 3, volt: 4.2, cap: 0.5 }), makeStep('Rest', { time: 7 * 86400 }),
+      makeStep('Cycle', { target: rpt.id, count: 115 }),
+    ]), cell);
+    expect(sim.stopped).toBe('end');
+    expect(sim.execs).toHaveLength(690);
+    expect(sim.t.length).toBeLessThan(400_000);
+  });
+
+  it('fractional time limits deep into a test still end on time', () => {
+    const a = makeStep('Rest', { time: 50 * 86400 });
+    const sim = simulate(proto([a, makeStep('CC_DChg', { rate: 0.1, volt: 2.5, time: 10.1 }), makeStep('Cycle', { target: a.id, count: 8 })]), cell);
+    expect(sim.stopped).toBe('end');
+    for (const ex of runsOf(sim, 1)) expect(ex.t1 - ex.t0).toBeCloseTo(10.1, 3);
+  });
+
+  it('a rest longer than 60 days is not "stuck"', () => {
+    const sim = simulate(proto([makeStep('Rest', { time: 90 * 86400 }), makeStep('CC_DChg', { rate: 0.5, volt: 2.5 })]), cell);
+    expect(sim.stopped).toBe('end');
+    expect(sim.execs.map((e) => e.reason)).toEqual(['time', 'voltage']);
+  });
+
+  it('tau <= 0 does not produce NaN', () => {
+    const sim = simulate(proto([makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })]), { ...cell, tau: 0 });
+    expect(sim.stopped).toBe('end');
+    expect(Number.isFinite(sim.duration)).toBe(true);
+  });
+
+  it('a loop over only unsupported steps terminates', () => {
+    const u = makeStep('Unknown', { code: 99 });
+    const sim = simulate(proto([u, makeStep('Cycle', { target: u.id, count: 1e9 })]), cell);
+    expect(sim.stopped).toBe('budget');
+    expect(sim.events.length).toBe(1);
+  });
+});

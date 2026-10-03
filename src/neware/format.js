@@ -17,14 +17,22 @@ const raw = (kind, value) => Math.round(value * UNITS[kind]);
 const EOL = '\r\n';
 const PULSE_ARG = '0'.repeat(1024);
 const LIMIT_FIELDS = ['Curr', 'Volt', 'Time', 'Cap', 'Pow', 'RI', 'Stop_Curr', 'Stop_Volt', 'DV'];
-const PROTECT_SIMPLE = ['Delay_Time'];
 
 const val = (name, v, ind) => (v == null
   ? `${ind}<${name} Is_Select="0" Value="0" />`
   : `${ind}<${name} Is_Select="1" Value="${v}" />`);
 
-function stepXml(id, code, { limit = {}, other = {}, record = {}, protect = {} }) {
+// `keep` carries raw values from an imported file that the model does not
+// represent (pulse/sim definitions, extra limits and protections), so an
+// import -> export round trip does not silently drop them.
+const SIM_FIELDS = ['Sim_Mode', 'Sim_TimeUnit', 'Sim_ValueUnit', 'Sim_TimeColume', 'Sim_ValueColume', 'Sim_Mult', 'Sim_StartRow', 'Sim_EndRow', 'Sim_FilePath'];
+const PULSE_FIELDS = ['Pulse_Mode', 'Pulse_VolHi', 'Pulse_VolLo', 'Pulse_StepArg'];
+const PROTECT_EXTRA = ['Delay_Time', 'Plat_Volt1', 'Plat_Volt2', 'Plat_Volt3', 'Step_Delay_Time', 'Continue_Delay_Time', 'MainAux_Delay_Time'];
+
+function stepXml(id, code, { limit = {}, other = {}, record = {}, protect = {}, keep = {} }) {
   const i = (n) => ' '.repeat(n);
+  const kp = keep.protect ?? {};
+  const plain = (name, v, ind, fallback) => `${ind}<${name} Value="${xmlAttr(v ?? fallback)}" />`;
   const L = [];
   L.push(`${i(12)}<Step${id} Step_ID="${id}" Step_Type="${code}">`);
   L.push(`${i(16)}<Record>`, `${i(20)}<Main>`);
@@ -33,24 +41,21 @@ function stepXml(id, code, { limit = {}, other = {}, record = {}, protect = {} }
   L.push(`${i(16)}<Limit>`, `${i(20)}<Main>`);
   for (const f of LIMIT_FIELDS) L.push(val(f, limit[f], i(24)));
   L.push(`${i(20)}</Main>`, `${i(20)}<Aux />`, `${i(20)}<Other>`);
-  L.push(val('Start_Step', other.Start_Step, i(24)), val('Cycle_Count', other.Cycle_Count, i(24)), val('Param1', null, i(24)));
+  L.push(val('Start_Step', other.Start_Step, i(24)), val('Cycle_Count', other.Cycle_Count, i(24)), val('Param1', keep.other?.Param1, i(24)));
   L.push(`${i(20)}</Other>`, `${i(16)}</Limit>`);
   L.push(`${i(16)}<Protect>`, `${i(20)}<Main>`);
   L.push(`${i(24)}<Volt>`, val('Upper', protect.VoltUpper, i(28)), val('Lower', protect.VoltLower, i(28)), `${i(24)}</Volt>`);
-  L.push(`${i(24)}<Curr>`, val('Upper', protect.CurrUpper, i(28)), val('Lower', protect.CurrLower, i(28)), `${i(24)}</Curr>`);
-  for (const f of PROTECT_SIMPLE) L.push(val(f, protect[f], i(24)));
-  L.push(`${i(24)}<Bgfs>`, val('Time', null, i(28)), val('Volt', null, i(28)), `${i(24)}</Bgfs>`);
-  for (const f of ['Plat_Volt1', 'Plat_Volt2', 'Plat_Volt3', 'Step_Delay_Time', 'Continue_Delay_Time', 'MainAux_Delay_Time']) {
-    L.push(val(f, null, i(24)));
-  }
+  L.push(`${i(24)}<Curr>`, val('Upper', protect.CurrUpper, i(28)), val('Lower', kp.CurrLower, i(28)), `${i(24)}</Curr>`);
+  if (kp.CapUpper != null) L.push(`${i(24)}<Cap>`, val('Upper', kp.CapUpper, i(28)), `${i(24)}</Cap>`);
+  L.push(val('Delay_Time', kp.Delay_Time, i(24)));
+  L.push(`${i(24)}<Bgfs>`, val('Time', kp.BgfsTime, i(28)), val('Volt', kp.BgfsVolt, i(28)), `${i(24)}</Bgfs>`);
+  for (const f of PROTECT_EXTRA.slice(1)) L.push(val(f, kp[f], i(24)));
   L.push(`${i(20)}</Main>`, `${i(20)}<Aux />`, `${i(16)}</Protect>`);
   L.push(`${i(16)}<Sim>`);
-  for (const f of ['Sim_Mode', 'Sim_TimeUnit', 'Sim_ValueUnit', 'Sim_TimeColume', 'Sim_ValueColume', 'Sim_Mult', 'Sim_StartRow', 'Sim_EndRow']) {
-    L.push(`${i(20)}<${f} Value="0" />`);
-  }
-  L.push(`${i(20)}<Sim_FilePath Value="" />`, `${i(16)}</Sim>`);
-  L.push(`${i(16)}<Pulse>`, `${i(20)}<Pulse_Mode Value="0" />`, `${i(20)}<Pulse_VolHi Value="0" />`, `${i(20)}<Pulse_VolLo Value="0" />`);
-  L.push(`${i(20)}<Pulse_StepArg Value="${PULSE_ARG}" />`, `${i(16)}</Pulse>`);
+  for (const f of SIM_FIELDS) L.push(plain(f, keep.sim?.[f], i(20), f === 'Sim_FilePath' ? '' : '0'));
+  L.push(`${i(16)}</Sim>`, `${i(16)}<Pulse>`);
+  for (const f of PULSE_FIELDS) L.push(plain(f, keep.pulse?.[f], i(20), f === 'Pulse_StepArg' ? PULSE_ARG : '0'));
+  L.push(`${i(16)}</Pulse>`);
   L.push(`${i(12)}</Step${id}>`);
   return L.join(EOL);
 }
@@ -58,7 +63,7 @@ function stepXml(id, code, { limit = {}, other = {}, record = {}, protect = {} }
 const xmlAttr = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // protocol (C-rates) + cell capacity -> XML string
-export function writeNeware(protocol, cell, { creator = '' } = {}) {
+export function writeNeware(protocol, cell) {
   const cap = cell.capacityAh;
   const A = (c) => (c > 0 ? raw('curr', c * cap) : null);
   const V = (v) => (Number.isFinite(v) ? raw('volt', v) : null);
@@ -79,8 +84,8 @@ export function writeNeware(protocol, cell, { creator = '' } = {}) {
       CurrUpper: A(sf.cUpper),
     };
     const rec = protocol.record ?? {};
-    const record = s.type === 'End' ? {} : { Time: S(rec.time), Volt: rec.volt > 0 ? raw('volt', rec.volt) : null };
-    const limit = {};
+    const record = s.type === 'End' ? {} : { Time: S(rec.time), Volt: rec.volt > 0 ? raw('volt', rec.volt) : null, Curr: A(rec.curr) };
+    const limit = { ...(s.keep?.limit ?? {}) };
     const other = {};
     switch (s.type) {
       case 'Rest':
@@ -105,10 +110,10 @@ export function writeNeware(protocol, cell, { creator = '' } = {}) {
       default:
         break;
     }
-    return stepXml(id, code, { limit, other, record, protect });
+    return stepXml(id, code, { limit, other, record, protect, keep: s.keep ?? {} });
   });
 
-  const remark = [protocol.name, protocol.remark].filter(Boolean).join(' | ');
+  const remark = protocol.remark || protocol.name || '';
   const head = [
     '<?xml version="1.0" encoding="GB2312" ?>',
     '<root>',
@@ -117,7 +122,7 @@ export function writeNeware(protocol, cell, { creator = '' } = {}) {
     '            <Operate Value="65" />',
     '            <Scale Value="1000" />',
     '            <Start_Step Value="1" />',
-    `            <Creator Value="${xmlAttr(creator)}" />`,
+    `            <Creator Value="${xmlAttr(protocol.creator ?? '')}" />`,
     '            <PN Value="" />',
     `            <Remark Value="${xmlAttr(remark)}" />`,
     '            <SCQ Is_Select="0" Value="0" />',
@@ -203,6 +208,32 @@ export function readNeware(xmlText) {
     const rm = n.Record?.Main ?? {};
     const record = { time: selected(rm.Time), volt: selected(rm.Volt), curr: selected(rm.Curr) };
 
+    const keep = {};
+    const pick = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null));
+    const kLimit = pick({ Pow: rawLimit.Pow, RI: rawLimit.RI, DV: rawLimit.DV });
+    if (Object.keys(kLimit).length) keep.limit = kLimit;
+    if (rawOther.Param1 != null) keep.other = { Param1: rawOther.Param1 };
+    const kProt = pick({
+      CurrLower: protect.aLower,
+      CapUpper: selected(pm.Cap?.Upper),
+      BgfsTime: selected(pm.Bgfs?.Time),
+      BgfsVolt: selected(pm.Bgfs?.Volt),
+      ...Object.fromEntries(PROTECT_EXTRA.map((f) => [f, selected(pm[f])])),
+    });
+    if (Object.keys(kProt).length) keep.protect = kProt;
+    const attrs = (node, fields, isDefault) => {
+      const out = {};
+      for (const f of fields) {
+        const v = node?.[f]?.['@_Value'];
+        if (v != null && !isDefault(f, String(v))) out[f] = String(v);
+      }
+      return Object.keys(out).length ? out : null;
+    };
+    const sim = attrs(n.Sim, SIM_FIELDS, (f, v) => v === (f === 'Sim_FilePath' ? '' : '0'));
+    const pulse = attrs(n.Pulse, PULSE_FIELDS, (f, v) => (f === 'Pulse_StepArg' ? /^0*$/.test(v) : v === '0'));
+    if (sim) keep.sim = sim;
+    if (pulse) keep.pulse = pulse;
+
     const si = {
       curr: rawLimit.Curr != null ? rawLimit.Curr / UNITS.curr : null,
       volt: rawLimit.Volt != null ? rawLimit.Volt / UNITS.volt : null,
@@ -222,6 +253,7 @@ export function readNeware(xmlText) {
       rawOther,
       si,
       unmodelled,
+      keep,
       protect: {
         vUpper: protect.vUpper != null ? protect.vUpper / UNITS.volt : null,
         vLower: protect.vLower != null ? protect.vLower / UNITS.volt : null,
@@ -276,6 +308,7 @@ export function fileToProtocol(file, capacityAh, name = '') {
       default:
         break;
     }
+    if (f.keep && Object.keys(f.keep).length) s.keep = f.keep;
     for (const k of Object.keys(s)) if (s[k] === undefined) delete s[k];
     return s;
   });
@@ -286,8 +319,10 @@ export function fileToProtocol(file, capacityAh, name = '') {
     }
   });
 
-  // Safety: one global window if every non-End step agrees, otherwise per step.
-  const live = fsteps.filter((f) => f.type !== 'End');
+  // Safety: one global window if every working step agrees, otherwise per step.
+  // Loop steps don't run current, so their (often empty) Protect is ignored.
+  // The global window is the first working step's, so steps added later are protected.
+  const live = fsteps.filter((f) => f.type !== 'End' && f.type !== 'Cycle');
   const first = live[0]?.protect ?? {};
   const uniform = live.every((f) => sameSafety(f.protect, first));
   const toSafety = (p) => ({
@@ -295,15 +330,16 @@ export function fileToProtocol(file, capacityAh, name = '') {
     vLower: p.vLower ?? null,
     cUpper: p.aUpper != null ? p.aUpper / capacityAh : null,
   });
-  const safety = uniform ? toSafety(first) : { vUpper: null, vLower: null, cUpper: null };
-  if (!uniform) fsteps.forEach((f, i) => { if (f.type !== 'End') steps[i].safety = toSafety(f.protect); });
+  const safety = toSafety(first);
+  if (!uniform) fsteps.forEach((f, i) => { if (f.type !== 'End' && f.type !== 'Cycle') steps[i].safety = toSafety(f.protect); });
 
   const rec = live[0]?.record ?? {};
   return {
     name: name || file.meta.remark || 'Imported protocol',
-    remark: '',
+    remark: file.meta.remark ?? '',
+    creator: file.meta.creator ?? '',
     steps,
     safety,
-    record: { time: rec.time ?? null, volt: rec.volt ?? null },
+    record: { time: rec.time ?? null, volt: rec.volt ?? null, curr: rec.curr != null ? rec.curr / capacityAh : null },
   };
 }
