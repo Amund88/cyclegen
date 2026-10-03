@@ -52,7 +52,7 @@ export function fmtRate(c) {
 
 export function fmtAmps(a) {
   if (a == null || !Number.isFinite(a)) return '—';
-  const m = Math.abs(a);
+  const m = Math.abs(+a.toPrecision(6)); // 0.999999999 A (C/3 of 3 Ah after a round trip) is 1 A
   if (m < 1) return `${+(a * 1000).toFixed(1)} mA`;
   return `${+a.toFixed(3)} A`;
 }

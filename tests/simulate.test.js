@@ -64,6 +64,9 @@ describe('simulate', () => {
     ]), cell);
     expect(runsOf(sim, 0)).toHaveLength(5);
     expect(runsOf(sim, 1)).toHaveLength(20);
+    // loop steps report how often their block ran
+    expect(sim.loopHits[2]).toBe(20);
+    expect(sim.loopHits[3]).toBe(5);
   });
 
   it('a charge to a voltage the cell is already at ends immediately', () => {

@@ -7,7 +7,7 @@ import './style.css';
 
 import { defaultCell, CHEMISTRIES, FRESH_SOC } from './core/cell.js';
 import {
-  emptyProtocol, defaultStep, makeStep, indexOfId, cloneProtocol, duplicateSteps, STEP_FIELDS, STEP_TYPES,
+  emptyProtocol, defaultStep, makeStep, indexOfId, cloneProtocol, duplicateSteps, STEP_FIELDS, STEP_TYPES, inferStart,
 } from './core/protocol.js';
 import { lint, summarize } from './core/lint.js';
 import { simulate } from './core/simulate.js';
@@ -33,7 +33,7 @@ const state = {
   formation: { ...FORMATION_DEFAULTS },
   build: {
     protocol: emptyProtocol(), selected: new Set(), anchor: null, sim: null, issues: [],
-    undo: [], redo: [], lintedFor: null, detailPass: 1,
+    undo: [], redo: [], lintedFor: null, detailPass: 1, wrapCount: '10',
   },
   inspect: {
     file: null, fileName: '', protocol: null, sim: null, issues: [], selected: new Set(), error: '', detailPass: 1,
@@ -48,7 +48,13 @@ function load() {
     if (saved?.cell) state.cell = { ...defaultCell(saved.cell.chemistry), ...saved.cell };
     if (saved?.options) state.options = { ...state.options, ...saved.options };
     if (saved?.formation) state.formation = { ...state.formation, ...saved.formation };
-    if (saved?.protocol) { B.protocol = { ...emptyProtocol(), ...saved.protocol }; return true; }
+    if (saved?.protocol) {
+      B.protocol = { ...emptyProtocol(), ...saved.protocol };
+      // older versions kept "starts at 0 V" on the cell; it belongs to the protocol
+      if (state.cell.startEmpty && !B.protocol.start) B.protocol.start = { empty: true, soc: 0 };
+      state.cell.startEmpty = false;
+      return true;
+    }
   } catch { /* unreadable storage: start fresh */ }
   return false;
 }
@@ -103,8 +109,8 @@ $('#app').innerHTML = `
     <label class="fld"><span>Capacity</span><input class="box" id="c-capacityAh" data-cell="capacityAh"><i>Ah</i></label>
     <span class="fld"><span>Window</span><input class="box" id="c-vMin" data-cell="vMin" aria-label="Min voltage"><i>–</i><input class="box" id="c-vMax" data-cell="vMax" aria-label="Max voltage"><i>V</i></span>
     <span class="fld"><span>Safety</span><input class="box" id="s-vLower" data-safety="vLower" placeholder="off" aria-label="Safety lower"><i>/</i><input class="box" id="s-vUpper" data-safety="vUpper" placeholder="off" aria-label="Safety upper"><i>V</i><input class="box" id="s-cUpper" data-safety="cUpper" placeholder="off" aria-label="Safety max current"><i>C</i><span class="faint small" id="safety-note"></span></span>
-    <span class="fld"><span>Start</span><input class="box" id="c-initialSoc" data-cell="initialSoc" data-scale="100" aria-label="Start SOC"><i>% SOC</i>
-      <label class="check"><input type="checkbox" id="c-startEmpty"> 0 V (fresh cell)</label></span>
+    <span class="fld"><span>Start</span><input class="box" id="c-start" aria-label="Start SOC"><i>% SOC</i>
+      <label class="check"><input type="checkbox" id="c-startEmpty"> 0 V (fresh cell)</label><span class="faint small" id="start-note"></span></span>
     <button class="link" id="btn-model">Model ▾</button>
   </div>
   <div class="cellrow more" id="morerow" hidden>
@@ -383,7 +389,7 @@ function simulateBuild() {
   simTimer = setTimeout(async () => {
     const gen = ++simGen; // a newer request (even an empty one) supersedes this one
     const protocol = cloneProtocol(B.protocol);
-    const cell = { ...state.cell };
+    const cell = simCell('build');
     const options = { ...state.options };
     let sim = null;
     let issues;
@@ -406,7 +412,9 @@ function simulateBuild() {
 
 let inspectGen = 0;
 function reinterpretInspect() {
+  const start = I.protocol?.start;
   I.protocol = fileToProtocol(I.file, state.cell.capacityAh, I.fileName.replace(/\.xml$/i, ''));
+  I.protocol.start = start ?? inferStart(I.protocol, state.cell.initialSoc);
   const ids = new Set(I.protocol.steps.map((s) => s.id));
   I.selected = new Set([...I.selected].filter((id) => ids.has(id)));
   simulateInspect();
@@ -417,10 +425,11 @@ async function simulateInspect() {
   I.issues = [];
   rerender();
   try {
-    const sim = await runInspect(cloneProtocol(I.protocol), { ...state.cell }, { ...state.options });
+    const cell = simCell('inspect');
+    const sim = await runInspect(cloneProtocol(I.protocol), cell, { ...state.options });
     if (gen !== inspectGen) return;
     I.sim = sim;
-    I.issues = lint(I.protocol, state.cell, sim);
+    I.issues = lint(I.protocol, cell, sim);
   } catch (err) {
     if (gen !== inspectGen) return;
     I.issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
@@ -437,6 +446,8 @@ function openFileText(text, name) {
     I.selected = new Set();
     I.detailPass = 1;
     I.protocol = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
+    I.protocol.start = inferStart(I.protocol, state.cell.initialSoc);
+    I.startGuessed = true;
     // Pre-select the first step with an error so the zoom shows something useful.
     simulateInspect().then(() => {
       const first = I.issues.find((x) => x.severity === 'error' && x.stepIndex != null) ?? I.issues.find((x) => x.stepIndex != null);
@@ -446,6 +457,30 @@ function openFileText(text, name) {
     I.error = `${name}: ${err.message}`;
     rerender();
   }
+}
+
+// ---------------- start state ----------------
+
+// Where the simulated cell starts belongs to the protocol (or opened file), not
+// to the cell: a formation starts at 0 V, its part 2 starts charged.
+const startOf = (v) => viewState(v).protocol?.start ?? { empty: false, soc: state.cell.initialSoc };
+function simCell(v) {
+  const st = startOf(v);
+  return { ...state.cell, startEmpty: !!st.empty, initialSoc: Number.isFinite(st.soc) ? st.soc : state.cell.initialSoc };
+}
+function setStart(patch) {
+  const v = state.tab;
+  const next = { ...startOf(v), ...patch };
+  if (v === 'build') { commit((p) => { p.start = next; }); return; }
+  if (!I.protocol) return;
+  I.protocol.start = next;
+  I.startGuessed = false;
+  simulateInspect();
+}
+// SOC for display; below 0 % only happens for a fresh cell on its way up from 0 V.
+function socText(soc) {
+  if (soc <= FRESH_SOC + 5e-4) return '0 V';
+  return `${Math.max(0, Math.round(soc * 100))} %`;
 }
 
 // ---------------- render ----------------
@@ -469,9 +504,12 @@ function renderCellRow() {
   set('#c-capacityAh', +c.capacityAh.toFixed(4));
   set('#c-vMin', c.vMin.toFixed(2));
   set('#c-vMax', c.vMax.toFixed(2));
-  set('#c-initialSoc', +(c.initialSoc * 100).toFixed(1));
-  $('#c-initialSoc').disabled = !!c.startEmpty;
-  $('#c-startEmpty').checked = !!c.startEmpty;
+  const st = startOf(state.tab);
+  set('#c-start', +(st.soc * 100).toFixed(1));
+  $('#c-start').disabled = !!st.empty || (state.tab === 'inspect' && !I.protocol);
+  $('#c-startEmpty').checked = !!st.empty;
+  $('#c-startEmpty').disabled = state.tab === 'inspect' && !I.protocol;
+  $('#start-note').textContent = state.tab === 'inspect' && I.protocol && I.startGuessed ? 'guessed from the first step' : '';
   set('#c-maxChargeC', +c.maxChargeC.toFixed(3));
   set('#c-maxDischargeC', +c.maxDischargeC.toFixed(3));
   set('#c-r0', +(c.r0 * 1000).toFixed(2));
@@ -496,9 +534,8 @@ function renderCellRow() {
 
 function socRangeText(sum) {
   const [lo, hi] = sum.socRange;
-  // Below 0 % only happens for a fresh cell at 0 V (or a real over-discharge, which gets its own note).
-  const from = state.cell.startEmpty && lo >= FRESH_SOC - 1e-6 ? 'from 0 V' : `SOC ${Math.round(lo * 100)}`;
-  return `${from} – ${Math.round(hi * 100)} %`;
+  const from = lo <= FRESH_SOC + 5e-4 ? 'from 0 V' : `SOC ${socText(lo)}`;
+  return `${from} – ${socText(hi)}`;
 }
 
 function renderView(v) {
@@ -511,7 +548,8 @@ function renderView(v) {
 
   // status line
   const lead = editable
-    ? `<input class="name" id="proto-name" value="${esc(p.name)}" data-orig="${esc(p.name)}" aria-label="Protocol name" spellcheck="false" style="width:${Math.min(40, Math.max(8, p.name.length + 2))}ch">`
+    ? `<input class="name" id="proto-name" value="${esc(p.name)}" data-orig="${esc(p.name)}" aria-label="Protocol name" spellcheck="false" style="width:${Math.min(40, Math.max(8, p.name.length + 2))}ch">
+       <input class="remark" id="proto-remark" value="${esc(p.remark ?? '')}" data-orig="${esc(p.remark ?? '')}" placeholder="remark (written to the file)" aria-label="Remark" spellcheck="false">`
     : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
   const sumHtml = sum
     ? `<span class="muted">${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
@@ -527,7 +565,7 @@ function renderView(v) {
   if (editable && idx.length > 1) {
     selbar.hidden = false;
     selbar.innerHTML = `Steps ${idx[0] + 1}–${idx[idx.length - 1] + 1} selected
-      <span class="sep">·</span> Repeat × <input class="box" id="wrap-count" value="10" aria-label="Repeat count"> <button class="btn" id="btn-wrap">Wrap in loop</button>
+      <span class="sep">·</span> Repeat × <input class="box" id="wrap-count" value="${esc(B.wrapCount)}" data-orig="${esc(B.wrapCount)}" aria-label="Repeat count"> <button class="btn" id="btn-wrap">Wrap in loop</button>
       <span class="sep">·</span><button class="link" data-bulk="dup">Duplicate</button><button class="link" data-bulk="del">Delete</button>`;
   } else selbar.hidden = true;
 
@@ -541,7 +579,8 @@ function renderView(v) {
   const runChart = charts[v].run;
   runChart.set({
     sim: S.sim, steps: p.steps, cell: state.cell, safety: p.safety, issues: S.issues, selected: selIdx,
-    empty: p.steps.length ? 'Simulating…' : 'Add a step to see the protocol on a time axis.',
+    empty: !p.steps.length ? 'Add a step to see the protocol on a time axis.'
+      : S.sim ? 'The run stops at t = 0 — see the notes above.' : 'Simulating…',
   });
   renderRunInfo(v);
   renderDetail(v, selIdx);
@@ -592,7 +631,7 @@ function renderDetail(v, selIdx) {
   });
   const ah = Math.abs(ex.socEnd - ex.socStart) * state.cell.capacityAh;
   cap.innerHTML = `<b>${fmtDuration(d, { precise: true })}</b> · ended by <b class="${ex.reason.startsWith('safety') || ex.reason === 'runaway' ? 'bad' : ''}">${esc(reasonText(ex.reason))}</b> at ${ex.vEnd.toFixed(3)} V
-    · SOC ${Math.round(ex.socStart * 100)} → ${Math.round(ex.socEnd * 100)} % · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
+    · SOC ${socText(ex.socStart)} → ${socText(ex.socEnd)} · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
 }
 
 // ---------------- formation template ----------------
@@ -605,7 +644,11 @@ const FP_FIELDS = [
 function renderFormPanel() {
   const el = $('#formpanel');
   el.hidden = !(state.showFormation && state.tab === 'build');
-  if (el.hidden || el.contains(document.activeElement)) return;
+  // Build the form once per opening (and on a voltage-window change); never wipe what is being typed.
+  const key = `${state.cell.vMin}|${state.cell.vMax}`;
+  if (el.hidden) { el.dataset.built = ''; return; }
+  if (el.dataset.built === key) return;
+  el.dataset.built = key;
   const f = state.formation;
   const box = (k, w = 52) => {
     const kind = FP_FIELDS.find(([key]) => key === k)[1];
@@ -746,7 +789,12 @@ document.querySelectorAll('[data-record]').forEach((inp) => inp.addEventListener
   if (t !== '' && !(v > 0)) { toast('Enter a positive number, or leave empty for off.', 'error'); rerender(); return; }
   commit((p) => { p.record = { ...p.record, [inp.dataset.record]: t === '' ? null : v }; });
 }));
-$('#c-startEmpty').addEventListener('change', (e) => updateCell({ startEmpty: e.target.checked }));
+$('#c-startEmpty').addEventListener('change', (e) => setStart({ empty: e.target.checked }));
+$('#c-start').addEventListener('change', (e) => {
+  const v = Number(e.target.value);
+  if (e.target.value.trim() === '' || !(v >= 0 && v <= 100)) { toast('Start SOC must be 0–100 %.', 'error'); rerender(); return; }
+  setStart({ soc: v / 100, empty: false });
+});
 $('#btn-model').addEventListener('click', () => { state.showModel = !state.showModel; render(); });
 document.querySelectorAll('.cellrow input').forEach((inp) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); }));
 
@@ -799,6 +847,12 @@ for (const v of ['build', 'inspect']) {
       return;
     }
     if (v !== 'build') return;
+    if (t.id === 'proto-remark') {
+      const remark = t.value.trim();
+      t.dataset.orig = remark;
+      commit((p) => { p.remark = remark; });
+      return;
+    }
     if (t.id === 'proto-name') {
       const name = t.value.trim() || 'Untitled protocol';
       t.dataset.orig = name;
@@ -826,7 +880,8 @@ const selIdxOf = (v) => {
 // spreadsheet keys inside table inputs
 $('#view-build').addEventListener('keydown', (e) => {
   const t = e.target;
-  if (t.id === 'proto-name' && e.key === 'Enter') { t.blur(); return; }
+  if ((t.id === 'proto-name' || t.id === 'proto-remark') && e.key === 'Enter') { t.blur(); return; }
+  if (t.id === 'wrap-count' && e.key === 'Enter') { e.preventDefault(); $('#btn-wrap').click(); return; }
   if (!t.matches('input.ci')) return;
   const same = () => [...document.querySelectorAll(`#table-build input.ci[data-key="${t.dataset.key}"]`)];
   const go = (d) => {
@@ -889,10 +944,11 @@ $('#file').addEventListener('change', (e) => {
     try {
       const file = readNeware(text);
       const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
+      p.start = inferStart(p, state.cell.initialSoc);
       commit((cur) => replaceWith(cur, p));
       selectIds([]);
       charts.build.run.fitted = true;
-      const msg = `Imported ${file.steps.length} steps; currents converted at ${state.cell.capacityAh} Ah.`;
+      const msg = `Imported ${p.steps.length} steps; currents converted at ${state.cell.capacityAh} Ah; starts at ${p.start.empty ? '0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (change under Start).`;
       if (file.warnings.length) toast(`${msg} ${file.warnings.join(' ')}`, 'error'); else toast(msg);
     } catch (err) {
       toast(err.message, 'error');
@@ -903,16 +959,21 @@ $('#btn-export').addEventListener('click', () => {
   const p = B.protocol;
   if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
   // The last background result may predate the latest edit: check what is being exported.
-  const fresh = B.lintedFor === snapshotKey(p, state.cell, state.options);
-  const issues = fresh ? B.issues : lint(p, state.cell, simulate(cloneProtocol(p), { ...state.cell }, state.options));
+  const cell = simCell('build');
+  const fresh = B.lintedFor === snapshotKey(p, cell, state.options);
+  const issues = fresh ? B.issues : lint(p, cell, simulate(cloneProtocol(p), cell, state.options));
   const errors = issues.filter((x) => x.severity === 'error').length;
   if (errors && !window.confirm(`This protocol has ${errors} error${errors > 1 ? 's' : ''}. Export anyway?`)) return;
   // Off-tester pauses (degassing) split the protocol into one file per part.
   const files = exportFiles(p, state.cell);
   files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
-  toast(files.length > 1
+  const labelNote = p.steps.some((x) => x.label) ? ' Step labels are not part of the Neware file.' : '';
+  toast((files.length > 1
     ? `Exported ${files.length} files: ${files.map((f) => f.name).join(', ')} — run them in order.`
-    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.`);
+    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.`) + labelNote);
+});
+$('#view-build').addEventListener('input', (e) => {
+  if (e.target.id === 'wrap-count') { B.wrapCount = e.target.value; e.target.dataset.orig = e.target.value; }
 });
 $('#formpanel').addEventListener('click', (e) => {
   if (e.target.closest('#fp-cancel')) { state.showFormation = false; render(); return; }
@@ -921,8 +982,6 @@ $('#formpanel').addEventListener('click', (e) => {
   if (r.error) { toast(r.error, 'error'); return; }
   state.formation = r.options;
   state.showFormation = false;
-  // Precharging from 0 V only makes sense for a cell that starts there.
-  state.cell = { ...state.cell, startEmpty: !!r.options.zeroV };
   const p = EXAMPLES.formation.build(state.cell, r.options);
   commit((cur) => replaceWith(cur, p));
   selectIds([]);

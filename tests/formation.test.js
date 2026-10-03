@@ -4,7 +4,8 @@ import { ocv, FRESH_SOC } from '../src/core/cell.js';
 import { simulate } from '../src/core/simulate.js';
 import { lint } from '../src/core/lint.js';
 import { defaultCell } from '../src/core/cell.js';
-import { emptyProtocol, makeStep, splitAtPauses } from '../src/core/protocol.js';
+import { emptyProtocol, makeStep, splitAtPauses, inferStart } from '../src/core/protocol.js';
+import { fmtAmps } from '../src/core/format.js';
 import { exportFiles, writeNeware, readNeware, fileToProtocol } from '../src/neware/format.js';
 
 const cell = { ...defaultCell('NMC'), startEmpty: true };
@@ -110,5 +111,33 @@ describe('precharge from 0 V', () => {
   it('without the 0 V option there is no precharge and no per-step limits', () => {
     const p = buildFormation({ ...cell, startEmpty: false, initialSoc: 0 }, { zeroV: false });
     expect(p.steps.some((s) => s.label === 'Precharge (0 V)' || s.safety)).toBe(false);
+  });
+});
+
+describe('start state of protocols and opened files', () => {
+  it('a formation with precharge from 0 V carries its own 0 V start', () => {
+    expect(buildFormation(cell).start).toEqual({ empty: true, soc: 0 });
+    expect(buildFormation(cell, { zeroV: false }).start).toBeUndefined();
+  });
+
+  it('opened parts get a sensible start: part 1 from 0 V, part 2 charged', () => {
+    const p = buildFormation(cell, { degas: true, checkCycles: 3 });
+    const [a, b] = exportFiles(p, cell).map((f) => fileToProtocol(readNeware(f.xml), cell.capacityAh));
+    expect(inferStart(a, 0.3)).toEqual({ empty: true, soc: 0 });
+    expect(inferStart(b, 0.3)).toEqual({ empty: false, soc: 1 });
+    // and part 2 then runs clean from a charged cell
+    const c = { ...defaultCell('NMC'), initialSoc: 1 };
+    const sim = simulate(b, c);
+    expect(sim.stopped).toBe('end');
+    expect(lint(b, c, sim).filter((i) => i.severity === 'error')).toEqual([]);
+  });
+
+  it('falls back to the default for files that start with a normal charge', () => {
+    const p = { ...emptyProtocol(), steps: [makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })] };
+    expect(inferStart(p, 0.3)).toEqual({ empty: false, soc: 0.3 });
+  });
+
+  it('C/3 of 3 Ah reads 1 A after a round trip', () => {
+    expect(fmtAmps(0.333333333 * 3)).toBe('1 A');
   });
 });

@@ -34,6 +34,7 @@ export function simulate(protocol, cell, options = {}) {
   const execs = [];
   const events = [];
   const passes = new Array(steps.length).fill(0);
+  const loopHits = new Array(steps.length).fill(0); // times each loop step was reached = passes of its block
   const st = { t: 0, soc: startSoc(cell), vrc: 0 };
   let throughput = 0; // in units of nominal capacity
   let stopped = 'end';
@@ -235,6 +236,7 @@ export function simulate(protocol, cell, options = {}) {
         pc += 1;
         continue;
       }
+      loopHits[pc] += 1;
       const done = (counters.get(pc) ?? 0) + 1;
       if (done < count) {
         counters.set(pc, done);
@@ -266,6 +268,7 @@ export function simulate(protocol, cell, options = {}) {
     execs,
     events,
     passes,
+    loopHits,
     stopped,
     duration: st.t,
     throughput,

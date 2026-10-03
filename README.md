@@ -42,6 +42,18 @@ npm run build
   the step ran, how long it took and **what ended it** (cutoff voltage, stop current, time limit, safety trip…).
 - Click a note to jump to the step and the moment it goes wrong. **Edit in Build** copies the file into Build.
 
+**Formation** (Load example → Formation…): wetting rest, optional precharge from 0 V (lower voltage protection
+off only until the cell is precharged), initial charge, formation CC-CV, aging for N days at a chosen SOC,
+optional **degassing**, capacity check cycles and a storage SOC. Steps get labels (Wetting, Aging, …) that show
+in the table and on the time axis; labels are not part of the Neware file.
+
+**Off-tester steps** (Pause, e.g. degassing) are shown on the time axis, and **Export splits the protocol into one
+file per part** (`name_part1.xml`, `name_part2.xml`, …). Run them in order on the same channel.
+
+**Start state** belongs to the protocol: a formation starts at 0 V, its part 2 starts charged. For an opened file
+the start is guessed from the first step (a discharge → 100 % SOC; a charge with lower protection off → 0 V)
+and can be changed under Start.
+
 **Run past safety trips** (status line): off, the simulation stops where the channel would stop the test.
 On, it keeps going and records each trip, which is how you find the second and third bug in one pass.
 
@@ -88,6 +100,11 @@ limits per step keep them per step. Remark is the protocol's remark (or its name
 Importing a file and exporting it again keeps what the model doesn't represent: pulse and simulation
 definitions, Pow/RI/DV limits, `Param1`, extra protections (current lower, delay times, …), Creator and Remark.
 Unsupported step types are kept as-is and skipped in the simulation.
+
+Not expressible in a version-15 step file: stopping on a capacity criterion such as "end when a checkup
+delivers < 70 % of the first checkup". BTS 7.6 IF conditions only cover voltage, time, temperature and current.
+BTS 8/9 can do it with Set (store DischargeAh in User1/User2) plus an Expression jump (e.g.
+`User2-0.7*User1 < 0` → End) in a later step; this app does not write BTS 8 files yet.
 
 Still to confirm against BTS itself:
 

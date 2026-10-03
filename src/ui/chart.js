@@ -9,6 +9,7 @@ import { sampleAt, execAt } from '../core/simulate.js';
 import { STEP_TYPES } from '../core/protocol.js';
 import { fmtDuration, fmtRate, fmtAmps, escapeHtml as esc } from '../core/format.js';
 import { reasonText } from './describe.js';
+import { FRESH_SOC } from '../core/cell.js';
 
 const COL = { v: '#2a78d6', c: '#e0632a', err: '#c62828', warn: '#d08a00' };
 const L = 46;
@@ -396,7 +397,7 @@ export class TimeChart {
     this.tip.innerHTML = `
       <div class="tt-t">${fmtDuration(t, { precise: true })}</div>
       <div><span class="tt-v">${d.sim.v[k].toFixed(3)} V</span>  <span class="tt-c">${c > 0 ? '+' : c < 0 ? '−' : ''}${fmtRate(Math.abs(c))}</span> <span class="tt-dim">${fmtAmps(Math.abs(c) * d.cell.capacityAh)}</span></div>
-      <div class="tt-dim">SOC ${(d.sim.soc[k] * 100).toFixed(1)} %</div>
+      <div class="tt-dim">${d.sim.soc[k] <= FRESH_SOC + 5e-4 ? 'fresh cell, 0 V' : d.sim.soc[k] < 0 ? 'below 0 % SOC (fresh cell)' : `SOC ${(d.sim.soc[k] * 100).toFixed(1)} %`}</div>
       ${step ? `<div>Step ${ex.stepIndex + 1} · ${esc(STEP_TYPES[step.type]?.label ?? step.type)}${step.label ? ` · ${esc(step.label)}` : ''}${runs > 1 ? ` · run ${ex.pass}/${runs}` : ''}</div>
       <div class="tt-dim">${fmtDuration(ex.t1 - ex.t0, { precise: true })}, ended by ${esc(reasonText(ex.reason))}</div>` : ''}`;
     this.tip.hidden = false;

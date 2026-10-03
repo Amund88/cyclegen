@@ -154,8 +154,10 @@ export function renderTable(el, ctx) {
 
     if (s.type === 'Cycle') {
       const start = indexOfId(steps, s.target);
-      const body = runs.slice(Math.max(0, start), i).flat().sort((a, b) => a.t0 - b.t0);
-      const total = body.length ? body[body.length - 1].t1 - body[0].t0 : 0;
+      const body = start >= 0 && start < i ? runs.slice(start, i).flat() : [];
+      // How often the block actually ran (nested loops multiply) and the time spent in it.
+      const passes = sim?.loopHits?.[i] ?? 0;
+      const total = body.reduce((acc, e) => acc + (e.t1 - e.t0), 0);
       let spec;
       if (editable) {
         const opts = steps.slice(0, i).map((x, k) => `<option value="${x.id}"${x.id === s.target ? ' selected' : ''}>${k + 1}</option>`).join('');
@@ -168,7 +170,7 @@ export function renderTable(el, ctx) {
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
         <td class="name" style="padding-left:${pad}px">Repeat${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td colspan="5" class="loopspec">${spec}${sub(rawLoop)}</td>
-        <td class="sim first num">${body.length ? s.count : dash}</td>
+        <td class="sim first num">${body.length ? passes : dash}</td>
         <td class="sim num">${body.length ? `${fmtDuration(total)} <span class="hint">total</span>` : dash}</td>
         <td class="sim">${dash}</td>${actions}</tr>`;
     } else if (s.type === 'Unknown' || s.type === 'End') {

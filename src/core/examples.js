@@ -66,8 +66,11 @@ export function buildFormation(cell, options = {}) {
     s.push(makeStep('CC_DChg', { rate: o.checkRate, volt: cell.vMin, cap: o.storeSocPct > 0 ? (100 - o.storeSocPct) / 100 : undefined, label: o.storeSocPct > 0 ? 'Storage SOC' : 'Discharge' }));
   }
   for (const x of s) if (x.cap === undefined) delete x.cap;
-  const parts = [`${o.agingD} d aging`, o.degas ? 'degassing' : '', `${o.checkCycles}x capacity check`].filter(Boolean).join(', ');
-  return base('Formation', cell, s, parts);
+  const parts = [o.zeroV ? 'from 0 V' : '', o.agingD > 0 ? `${o.agingD} d aging` : '', o.degas ? 'degassing' : '',
+    o.checkCycles > 0 ? `${o.checkCycles}x capacity check` : ''].filter(Boolean).join(', ');
+  const p = base('Formation', cell, s, parts);
+  if (o.zeroV) p.start = { empty: true, soc: 0 }; // precharging from 0 V only makes sense from 0 V
+  return p;
 }
 
 export const EXAMPLES = {

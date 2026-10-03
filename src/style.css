@@ -307,3 +307,10 @@ table.steps { width: 100%; min-width: 1240px; border-collapse: collapse; table-l
 .fp-grid i { font-style: normal; color: var(--muted); }
 .fp-grid .check { margin-right: 0; }
 .fp-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.status .remark {
+  font: 12.5px var(--sans); color: var(--muted); border: 1px solid transparent; border-radius: 3px;
+  padding: 2px 4px; width: 260px;
+}
+.status .remark:hover { border-color: var(--line); }
+.status .remark:focus { outline: none; border-color: var(--ink); color: var(--ink-2); }
+.status .remark::placeholder { color: var(--ghost); }

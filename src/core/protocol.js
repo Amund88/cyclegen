@@ -160,3 +160,15 @@ export function splitAtPauses(protocol) {
     .filter((p) => p.steps.length)
     .map((p) => ({ protocol: { ...protocol, steps: p.steps }, pause: p.pause }));
 }
+
+// Where a protocol starts. Neware files don't say, so for an opened file guess
+// from its first current step: a discharge means a charged cell; a charge with
+// lower-voltage protection switched off means a fresh cell at 0 V.
+export function inferStart(protocol, fallbackSoc) {
+  const first = protocol.steps.find((s) => isCurrentStep(s.type));
+  if (!first) return { empty: false, soc: fallbackSoc };
+  if (STEP_TYPES[first.type].kind === 'dchg') return { empty: false, soc: 1 };
+  const win = first.safety ?? protocol.safety ?? {};
+  if (first.safety && !Number.isFinite(win.vLower)) return { empty: true, soc: 0 };
+  return { empty: false, soc: fallbackSoc };
+}
