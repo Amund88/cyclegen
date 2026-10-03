@@ -1,0 +1,110 @@
+import { describe, it, expect } from 'vitest';
+import { simulate } from '../src/core/simulate.js';
+import { defaultCell, ocv } from '../src/core/cell.js';
+import { emptyProtocol, makeStep } from '../src/core/protocol.js';
+
+const cell = defaultCell('NMC');
+const proto = (steps, safety = {}) => ({ ...emptyProtocol(), steps, safety: { vUpper: null, vLower: null, cUpper: null, ...safety } });
+const runsOf = (sim, idx) => sim.execs.filter((e) => e.stepIndex === idx);
+
+describe('cell model', () => {
+  it('spans the cell window: OCV(0) = vMin and OCV(1) = vMax', () => {
+    expect(ocv(cell, 0)).toBeCloseTo(cell.vMin, 6);
+    expect(ocv(cell, 1)).toBeCloseTo(cell.vMax, 6);
+    const custom = { ...cell, vMax: 4.35 };
+    expect(ocv(custom, 1)).toBeCloseTo(4.35, 6);
+  });
+});
+
+describe('simulate', () => {
+  it('CC-CV charge ends on stop current near 100 % SOC', () => {
+    const sim = simulate(proto([makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })]), { ...cell, initialSoc: 0 });
+    const [ex] = sim.execs;
+    expect(ex.reason).toBe('current');
+    expect(ex.socEnd).toBeGreaterThan(0.97);
+    expect(ex.socEnd).toBeLessThanOrEqual(1.001);
+    // C/2 from empty: a bit over 2 h
+    expect(ex.t1 - ex.t0).toBeGreaterThan(2 * 3600);
+    expect(ex.t1 - ex.t0).toBeLessThan(3.5 * 3600);
+  });
+
+  it('CC discharge lands on its cutoff voltage', () => {
+    const sim = simulate(proto([makeStep('CC_DChg', { rate: 1, volt: 3.0 })]), { ...cell, initialSoc: 1 });
+    const [ex] = sim.execs;
+    expect(ex.reason).toBe('voltage');
+    expect(ex.vEnd).toBeCloseTo(3.0, 3);
+  });
+
+  it('time and capacity limits end steps exactly', () => {
+    const sim = simulate(proto([
+      makeStep('CC_DChg', { rate: 0.5, volt: 2.5, time: 600 }),
+      makeStep('CC_DChg', { rate: 0.5, volt: 2.5, cap: 0.1 }),
+    ]), { ...cell, initialSoc: 0.9 });
+    expect(sim.execs[0].reason).toBe('time');
+    expect(sim.execs[0].t1 - sim.execs[0].t0).toBeCloseTo(600, 6);
+    expect(sim.execs[1].reason).toBe('capacity');
+    expect(sim.execs[1].socStart - sim.execs[1].socEnd).toBeCloseTo(0.1, 6);
+  });
+
+  it('a loop with count N runs its block N times in total', () => {
+    const a = makeStep('Rest', { time: 60 });
+    const sim = simulate(proto([a, makeStep('Rest', { time: 60 }), makeStep('Cycle', { target: a.id, count: 3 })]), cell);
+    expect(runsOf(sim, 0)).toHaveLength(3);
+    expect(runsOf(sim, 1)).toHaveLength(3);
+    expect(sim.duration).toBeCloseTo(360, 6);
+  });
+
+  it('nested loops multiply and inner counters reset', () => {
+    const outer = makeStep('Rest', { time: 10 });
+    const inner = makeStep('Rest', { time: 10 });
+    const sim = simulate(proto([
+      outer, inner,
+      makeStep('Cycle', { target: inner.id, count: 4 }),
+      makeStep('Cycle', { target: outer.id, count: 5 }),
+    ]), cell);
+    expect(runsOf(sim, 0)).toHaveLength(5);
+    expect(runsOf(sim, 1)).toHaveLength(20);
+  });
+
+  it('a charge to a voltage the cell is already at ends immediately', () => {
+    const sim = simulate(proto([
+      makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 }),
+      makeStep('CC_Chg', { rate: 0.2, volt: 4.2 }),
+    ]), cell);
+    const ex = runsOf(sim, 1)[0];
+    expect(ex.reason).toBe('voltage');
+    expect(ex.t1 - ex.t0).toBeLessThan(1);
+  });
+
+  it('stops at a safety trip like the channel, or continues when asked', () => {
+    const steps = [makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 }), makeStep('Rest', { time: 600 })];
+    const stop = simulate(proto(steps, { vUpper: 4.2 }), cell);
+    expect(stop.stopped).toBe('safety-upper');
+    expect(stop.execs).toHaveLength(1);
+    const cont = simulate(proto(steps, { vUpper: 4.2 }), cell, { ignoreSafety: true });
+    expect(cont.stopped).toBe('end');
+    expect(cont.execs[0].safetyHit?.kind).toBe('safety-upper');
+  });
+
+  it('refuses to run steps with no end condition', () => {
+    expect(simulate(proto([makeStep('Rest', {})]), cell).stopped).toBe('no-limit');
+    expect(simulate(proto([makeStep('CC_Chg', { rate: 1 })]), cell).stopped).toBe('no-limit');
+  });
+
+  it('flags runaway when a cutoff is beyond what the cell can reach', () => {
+    const sim = simulate(proto([makeStep('CC_Chg', { rate: 1, volt: 6 })]), cell);
+    expect(sim.stopped).toBe('runaway');
+  });
+
+  it('skips unknown steps and stops at an End step', () => {
+    const sim = simulate(proto([
+      makeStep('Unknown', { code: 99 }),
+      makeStep('Rest', { time: 5 }),
+      makeStep('End'),
+      makeStep('Rest', { time: 5 }),
+    ]), cell);
+    expect(sim.events.some((e) => e.kind === 'skipped')).toBe(true);
+    expect(sim.execs).toHaveLength(1);
+    expect(sim.stopped).toBe('end-step');
+  });
+});

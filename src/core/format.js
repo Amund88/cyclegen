@@ -1,0 +1,69 @@
+export function fmtDuration(seconds, { precise = false } = {}) {
+  if (seconds == null || !Number.isFinite(seconds)) return '—';
+  const s = Math.max(0, seconds);
+  if (s < 1) return precise ? `${s.toFixed(2)}s` : '0s';
+  if (s < 60) return precise && s < 10 ? `${s.toFixed(1)}s` : `${Math.round(s)}s`;
+  const units = [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]];
+  const parts = [];
+  let rest = Math.round(s);
+  for (const [u, n] of units) {
+    if (rest >= n) {
+      parts.push(`${Math.floor(rest / n)}${u}`);
+      rest %= n;
+    }
+    if (parts.length === 2) break;
+  }
+  return parts.join(' ');
+}
+
+// Accepts "1h30m", "90m", "45 s", "2d", "1:30:00", "1:30" (m:s) or plain seconds.
+export function parseDuration(text) {
+  if (text == null) return null;
+  const str = String(text).trim().toLowerCase();
+  if (str === '') return null;
+  if (/^\d+(\.\d+)?$/.test(str)) return parseFloat(str);
+  if (/^\d+(:\d{1,2}){1,2}(\.\d+)?$/.test(str)) {
+    const parts = str.split(':').map(Number);
+    return parts.reduce((acc, p) => acc * 60 + p, 0);
+  }
+  const re = /(\d+(?:\.\d+)?)\s*(d|h|m|min|s|sec)/g;
+  const scale = { d: 86400, h: 3600, m: 60, min: 60, s: 1, sec: 1 };
+  let total = 0;
+  let consumed = '';
+  let match;
+  while ((match = re.exec(str))) {
+    total += parseFloat(match[1]) * scale[match[2]];
+    consumed += match[0];
+  }
+  if (consumed.replace(/\s/g, '') !== str.replace(/\s/g, '')) return NaN;
+  return total;
+}
+
+export function fmtRate(c) {
+  if (c == null || !Number.isFinite(c)) return '—';
+  const a = Math.abs(c);
+  // C/20 reads better than 0.05C for small rates
+  if (a > 0 && a < 1) {
+    const inv = 1 / a;
+    if (Math.abs(inv - Math.round(inv)) < 1e-6 && Math.round(inv) <= 100) return `C/${Math.round(inv)}`;
+  }
+  return `${+a.toFixed(3)}C`;
+}
+
+export function fmtAmps(a) {
+  if (a == null || !Number.isFinite(a)) return '—';
+  const m = Math.abs(a);
+  if (m < 1) return `${+(a * 1000).toFixed(1)} mA`;
+  return `${+a.toFixed(3)} A`;
+}
+
+export function fmtVolt(v) {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return `${v.toFixed(3)} V`;
+}
+
+export function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}

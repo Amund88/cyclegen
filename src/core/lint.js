@@ -1,0 +1,248 @@
+// Protocol checks. Static checks look at the step list; dynamic checks look at
+// what the simulated run actually did (end reasons, SOC, safety trips).
+// Every issue: { severity: 'error'|'warn'|'info', code, message, stepIndex?, t? }
+
+import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans } from './protocol.js';
+import { fmtDuration, fmtRate, fmtVolt } from './format.js';
+
+const V_TOL = 0.005;
+const SAFETY_MARGIN = 0.03;
+const IMMEDIATE_S = 1;
+
+export function lint(protocol, cell, sim) {
+  const issues = [];
+  const add = (severity, code, message, extra = {}) => issues.push({ severity, code, message, ...extra });
+  const steps = protocol.steps;
+  const label = (i) => `Step ${i + 1} (${STEP_TYPES[steps[i].type]?.label ?? steps[i].type})`;
+
+  if (steps.length === 0) {
+    add('info', 'empty', 'No steps yet.');
+    return issues;
+  }
+
+  // ---- per-step parameters ----
+  steps.forEach((s, i) => {
+    const at = { stepIndex: i };
+    const chg = isCharge(s.type);
+    if (s.type === 'Unknown') {
+      add('warn', 'unknown-type', `${label(i)}: Neware step type ${s.code} is not understood here and is skipped in the simulation.`, at);
+      return;
+    }
+    if (isCurrentStep(s.type)) {
+      const needsRate = !s.type.startsWith('CV_');
+      if (needsRate && !(s.rate > 0)) add('error', 'no-rate', `${label(i)}: current must be > 0.`, at);
+      if (usesCV(s.type) && !Number.isFinite(s.volt)) add('error', 'no-volt', `${label(i)}: hold voltage is required.`, at);
+
+      const maxC = chg ? cell.maxChargeC : cell.maxDischargeC;
+      if (s.rate > 0 && maxC > 0 && s.rate > maxC + 1e-9) {
+        add('warn', 'rate-high', `${label(i)}: ${fmtRate(s.rate)} exceeds the cell's max ${chg ? 'charge' : 'discharge'} rate (${fmtRate(maxC)}).`, at);
+      }
+      if (Number.isFinite(s.volt)) {
+        if (chg && s.volt > cell.vMax + V_TOL) add('error', 'over-vmax', `${label(i)}: ${fmtVolt(s.volt)} is above the cell max ${fmtVolt(cell.vMax)}.`, at);
+        if (!chg && s.volt < cell.vMin - V_TOL) add('error', 'under-vmin', `${label(i)}: ${fmtVolt(s.volt)} is below the cell min ${fmtVolt(cell.vMin)}.`, at);
+        if (chg && s.volt < cell.vMin) add('warn', 'odd-volt', `${label(i)}: charge limit ${fmtVolt(s.volt)} is below the cell min voltage — wrong direction?`, at);
+        if (!chg && s.volt > cell.vMax) add('warn', 'odd-volt', `${label(i)}: discharge limit ${fmtVolt(s.volt)} is above the cell max voltage — wrong direction?`, at);
+      }
+      if (usesCV(s.type) && s.stopRate > 0 && s.rate > 0 && s.stopRate >= s.rate) {
+        add('error', 'stop-ge-rate', `${label(i)}: stop current ${fmtRate(s.stopRate)} ≥ current ${fmtRate(s.rate)}, so the CV phase ends the moment it starts.`, at);
+      }
+      const hasTerm = (usesCV(s.type) ? s.stopRate > 0 : Number.isFinite(s.volt)) || s.time > 0 || s.cap > 0;
+      if (!hasTerm) add('error', 'no-limit', `${label(i)}: no end condition (${usesCV(s.type) ? 'stop current' : 'cutoff voltage'}, time or capacity). It would run forever.`, at);
+      if (!usesCV(s.type) && !Number.isFinite(s.volt) && hasTerm) {
+        add('warn', 'no-cutoff', `${label(i)}: no cutoff voltage — only the ${s.time > 0 ? 'time' : 'capacity'} limit stops it, whatever the cell voltage does.`, at);
+      }
+      if (s.type.startsWith('CV_') && !(s.rate > 0)) {
+        add('info', 'cv-no-limit', `${label(i)}: CV step with no current limit — inrush is limited only by the channel.`, at);
+      }
+    }
+    if (s.type === 'Rest' && !(s.time > 0)) add('error', 'no-limit', `${label(i)}: rest needs a time limit.`, at);
+    if (s.time > 0 && s.time < 1) add('warn', 'tiny-time', `${label(i)}: time limit ${s.time}s is shorter than a second.`, at);
+    if (s.cap > 1.05) add('warn', 'cap-large', `${label(i)}: capacity limit is ${(s.cap * 100).toFixed(0)} % of nominal.`, at);
+  });
+
+  // ---- loops ----
+  const spans = loopSpans(steps);
+  for (const sp of spans) {
+    const s = steps[sp.cycleIndex];
+    const at = { stepIndex: sp.cycleIndex };
+    if (sp.start < 0) add('error', 'loop-target', `${label(sp.cycleIndex)}: loop has no valid start step.`, at);
+    else if (sp.start >= sp.cycleIndex) add('error', 'loop-forward', `${label(sp.cycleIndex)}: loop start (step ${sp.start + 1}) is not before the loop step.`, at);
+    if (!(s.count >= 1) || !Number.isInteger(s.count)) add('error', 'loop-count', `${label(sp.cycleIndex)}: repeat count must be a whole number ≥ 1.`, at);
+    else if (s.count === 1) add('info', 'loop-once', `${label(sp.cycleIndex)}: repeat ×1 runs the block once — the loop does nothing.`, at);
+    if (sp.valid) {
+      const body = steps.slice(sp.start, sp.cycleIndex);
+      if (!body.some((b) => isCurrentStep(b.type))) add('warn', 'loop-empty', `${label(sp.cycleIndex)}: loop body has no charge or discharge.`, at);
+    }
+  }
+  const valid = spans.filter((l) => l.valid);
+  for (let a = 0; a < valid.length; a += 1) {
+    for (let b = a + 1; b < valid.length; b += 1) {
+      const A = valid[a];
+      const B = valid[b];
+      const cross = (A.start < B.start && B.start <= A.cycleIndex && A.cycleIndex < B.cycleIndex)
+        || (B.start < A.start && A.start <= B.cycleIndex && B.cycleIndex < A.cycleIndex);
+      if (cross) {
+        add('error', 'loop-overlap', `Loops at steps ${A.cycleIndex + 1} and ${B.cycleIndex + 1} overlap without nesting; the repeat counts will interact unpredictably.`, { stepIndex: B.cycleIndex });
+      }
+    }
+  }
+  const endAt = steps.findIndex((s) => s.type === 'End');
+  if (endAt >= 0 && endAt < steps.length - 1) {
+    add('warn', 'unreachable', `Steps ${endAt + 2}–${steps.length} come after an End step and never run.`, { stepIndex: endAt + 1 });
+  }
+
+  // ---- safety window vs. the protocol ----
+  const sf = protocol.safety ?? {};
+  const chargeVs = steps.filter((s) => isCharge(s.type) && Number.isFinite(s.volt)).map((s) => s.volt);
+  const dchgVs = steps.filter((s) => s.type in STEP_TYPES && STEP_TYPES[s.type].kind === 'dchg' && Number.isFinite(s.volt)).map((s) => s.volt);
+  const anyStepSafety = steps.some((s) => s.safety);
+  if (!anyStepSafety) {
+    if (!Number.isFinite(sf.vUpper) && !Number.isFinite(sf.vLower)) {
+      add('warn', 'no-safety', 'No voltage safety limits. A wrong cutoff will over- or under-charge the cell instead of stopping the test.');
+    }
+    if (Number.isFinite(sf.vUpper) && chargeVs.length) {
+      const top = Math.max(...chargeVs);
+      if (sf.vUpper <= top + V_TOL) add('error', 'safety-at-target', `Safety upper ${fmtVolt(sf.vUpper)} is at or below the highest charge voltage ${fmtVolt(top)}: it trips at the end of the first charge.`);
+      else if (sf.vUpper - top < SAFETY_MARGIN) add('warn', 'safety-tight', `Safety upper ${fmtVolt(sf.vUpper)} is only ${((sf.vUpper - top) * 1000).toFixed(0)} mV above the charge voltage; CV overshoot or noise can trip it.`);
+    }
+    if (Number.isFinite(sf.vLower) && dchgVs.length) {
+      const bottom = Math.min(...dchgVs);
+      if (sf.vLower >= bottom - V_TOL) add('error', 'safety-at-target', `Safety lower ${fmtVolt(sf.vLower)} is at or above the lowest discharge cutoff ${fmtVolt(bottom)}: it trips at the end of the first discharge.`);
+      else if (bottom - sf.vLower < SAFETY_MARGIN) add('warn', 'safety-tight', `Safety lower ${fmtVolt(sf.vLower)} is only ${((bottom - sf.vLower) * 1000).toFixed(0)} mV below the discharge cutoff.`);
+    }
+    if (Number.isFinite(sf.vUpper) && sf.vUpper > cell.vMax + 0.15) add('warn', 'safety-loose', `Safety upper ${fmtVolt(sf.vUpper)} is far above the cell max ${fmtVolt(cell.vMax)} and won't protect it.`);
+    if (Number.isFinite(sf.vLower) && sf.vLower < cell.vMin - 0.3) add('warn', 'safety-loose', `Safety lower ${fmtVolt(sf.vLower)} is far below the cell min ${fmtVolt(cell.vMin)} and won't protect it.`);
+    if (Number.isFinite(sf.cUpper)) {
+      const maxRate = Math.max(0, ...steps.filter((s) => isCurrentStep(s.type)).map((s) => s.rate || 0));
+      if (sf.cUpper <= maxRate) add('error', 'safety-at-target', `Current safety ${fmtRate(sf.cUpper)} is at or below a programmed current (${fmtRate(maxRate)}).`);
+    }
+  }
+
+  const ascii = /^[\x20-\x7e]*$/;
+  if (!ascii.test(protocol.name ?? '') || !ascii.test(protocol.remark ?? '')) {
+    add('warn', 'non-ascii', 'Name or remark contains non-ASCII characters; the file is declared GB2312 and BTS may garble them.');
+  }
+
+  if (sim) lintRun(protocol, cell, sim, add, label);
+
+  const order = { error: 0, warn: 1, info: 2 };
+  issues.sort((a, b) => order[a.severity] - order[b.severity] || (a.stepIndex ?? -1) - (b.stepIndex ?? -1));
+  return issues;
+}
+
+function lintRun(protocol, cell, sim, add, label) {
+  const steps = protocol.steps;
+  const last = sim.execs[sim.execs.length - 1];
+  const stopMsg = {
+    'safety-upper': 'Upper voltage safety limit trips here — the channel stops the test.',
+    'safety-lower': 'Lower voltage safety limit trips here — the channel stops the test.',
+    'safety-current': 'Current safety limit trips here — the channel stops the test.',
+    runaway: 'SOC runs away (>30 % beyond nominal) — the cutoff is unreachable for this cell. A real cell would be destroyed or the channel would trip.',
+    stuck: 'Step ran for 60 days without reaching a limit; simulation stopped.',
+    budget: 'Protocol is too long to simulate completely; the plot shows the first part only.',
+  };
+  if (stopMsg[sim.stopped] && last) {
+    const hint = sim.stopped.startsWith('safety') ? ' Turn on "Run past safety trips" to see what happens after it.' : '';
+    add(sim.stopped === 'budget' ? 'warn' : 'error', `run-${sim.stopped}`, `${label(last.stepIndex)}: ${stopMsg[sim.stopped]}${hint}`, { stepIndex: last.stepIndex, t: last.t1 });
+  }
+
+  // Aggregate per step so a 500-cycle loop gives one message, not 500.
+  const byStep = new Map();
+  for (const ex of sim.execs) {
+    if (!byStep.has(ex.stepIndex)) byStep.set(ex.stepIndex, []);
+    byStep.get(ex.stepIndex).push(ex);
+  }
+  for (const [idx, list] of byStep) {
+    const s = steps[idx];
+    const n = list.length;
+    const of = (k) => (n > 1 ? `${k}/${n} runs` : 'its run');
+
+    const immediate = list.filter((e) => e.t1 - e.t0 < IMMEDIATE_S && ['voltage', 'current', 'capacity'].includes(e.reason));
+    if (immediate.length) {
+      const why = immediate[0].reason === 'current'
+        ? `the cell is already at/over ${fmtVolt(s.volt)} so the current is below the stop current`
+        : `the cutoff ${fmtVolt(s.volt)} is already met when it starts (cell at ${fmtVolt(immediate[0].vEnd)})`;
+      add('warn', 'immediate', `${label(idx)}: ends immediately in ${of(immediate.length)} — ${why}.`, { stepIndex: idx, t: immediate[0].t0 });
+    }
+
+    if (isCurrentStep(s.type)) {
+      const byTime = list.filter((e) => e.reason === 'time' || e.reason === 'capacity');
+      const hasMain = usesCV(s.type) ? s.stopRate > 0 : Number.isFinite(s.volt);
+      if (hasMain && byTime.length) {
+        const what = usesCV(s.type) ? 'stop current' : 'cutoff voltage';
+        add('info', 'limit-first', `${label(idx)}: the ${byTime[0].reason} limit ended the step before its ${what} in ${of(byTime.length)}.`, { stepIndex: idx, t: byTime[0].t0 });
+      }
+      const over = list.find((e) => e.peakSoc > 1.02);
+      if (over) add('error', 'overcharge', `${label(idx)}: charges the cell to ${(over.peakSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: over.t0 });
+      const under = list.find((e) => e.minSoc < -0.02);
+      if (under) add('error', 'overdischarge', `${label(idx)}: discharges the cell to ${(under.minSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: under.t0 });
+      if (list.some((e) => e.inrush)) add('warn', 'inrush', `${label(idx)}: CV current hits the 10C placeholder limit — set a current limit.`, { stepIndex: idx });
+    }
+  }
+
+  // With "run past safety trips": report where each kind of limit trips first.
+  const firstTrip = new Map();
+  for (const ex of sim.execs) {
+    if (!ex.safetyHit) continue;
+    const k = ex.safetyHit.kind;
+    if (!firstTrip.has(k)) firstTrip.set(k, { ex, n: 0 });
+    firstTrip.get(k).n += 1;
+  }
+  for (const [kind, { ex, n }] of firstTrip) {
+    const more = n > 1 ? ` It is exceeded in ${n - 1} later step run${n > 2 ? 's' : ''} too.` : '';
+    add('error', 'run-safety-ignored', `${label(ex.stepIndex)}: the ${kind.replace('safety-', '')} safety limit trips here; on the channel the test stops at this point.${more}`, { stepIndex: ex.stepIndex, t: ex.safetyHit.t });
+  }
+
+  // SOC drift across loop iterations: an unbalanced loop walks into a limit.
+  for (const sp of loopSpans(steps)) {
+    if (!sp.valid || !(sp.count > 2)) continue;
+    const starts = (byStep.get(sp.start) ?? []).map((e) => e.socStart);
+    if (starts.length < 3) continue;
+    const d1 = starts[1] - starts[0];
+    const d2 = starts[2] - starts[1];
+    if (Math.abs(d2) > 0.01 && Math.sign(d1) === Math.sign(d2)) {
+      // A capacity-limited step in the body means the SOC stepping is deliberate (HPPC, GITT...).
+      const deliberate = steps.slice(sp.start, sp.cycleIndex).some((b) => b.cap > 0);
+      add(deliberate ? 'info' : 'warn', 'soc-drift', `Loop at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (charge and discharge are not balanced).`, { stepIndex: sp.cycleIndex, t: (byStep.get(sp.start) ?? [])[1]?.t0 });
+    }
+  }
+
+  for (const ev of sim.events) {
+    if (ev.kind === 'bad-loop') add('error', 'run-bad-loop', `${label(ev.stepIndex)}: invalid loop skipped during simulation.`, { stepIndex: ev.stepIndex, t: ev.t });
+  }
+
+  const rec = protocol.record ?? {};
+  if (rec.time > 0 && sim.duration > 0) {
+    const points = sim.duration / rec.time;
+    if (points > 5e6) add('warn', 'record-dense', `Recording every ${fmtDuration(rec.time)} over ${fmtDuration(sim.duration)} gives ~${(points / 1e6).toFixed(0)}M points per channel.`);
+  }
+}
+
+export function summarize(sim) {
+  if (!sim) return null;
+  const socs = sim.soc;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < socs.length; k += 1) {
+    if (socs[k] < lo) lo = socs[k];
+    if (socs[k] > hi) hi = socs[k];
+  }
+  return {
+    duration: sim.duration,
+    execs: sim.execs.length,
+    efc: sim.throughput / 2,
+    socRange: [lo, hi],
+    stopped: sim.stopped,
+  };
+}
+
+export function countBySeverity(issues) {
+  const c = { error: 0, warn: 0, info: 0 };
+  for (const i of issues) c[i.severity] += 1;
+  return c;
+}
+
+export function issuesForStep(issues, idx) {
+  return issues.filter((i) => i.stepIndex === idx);
+}
+

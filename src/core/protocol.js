@@ -1,0 +1,139 @@
+// Protocol model. Currents are C-rates (magnitudes, direction comes from the
+// step type), voltages in V, time limits in s, capacity limits as a fraction
+// of nominal capacity. Loops reference their start step by id, so reordering
+// or deleting steps never silently retargets a loop.
+
+export const STEP_TYPES = {
+  Rest:      { label: 'Rest',         short: 'Rest',   kind: 'rest', code: 4 },
+  CC_Chg:    { label: 'CC charge',    short: 'CC+',    kind: 'chg',  code: 1 },
+  CC_DChg:   { label: 'CC discharge', short: 'CC−',    kind: 'dchg', code: 2 },
+  CV_Chg:    { label: 'CV charge',    short: 'CV+',    kind: 'chg',  code: 3 },
+  CV_DChg:   { label: 'CV discharge', short: 'CV−',    kind: 'dchg', code: 19 },
+  CCCV_Chg:  { label: 'CC-CV charge', short: 'CCCV+',  kind: 'chg',  code: 7 },
+  CCCV_DChg: { label: 'CC-CV discharge', short: 'CCCV−', kind: 'dchg', code: 20 },
+  Cycle:     { label: 'Loop',         short: 'Loop',   kind: 'loop', code: 5 },
+  End:       { label: 'End',          short: 'End',    kind: 'end',  code: 6 },
+  Unknown:   { label: 'Unsupported',  short: '?',      kind: 'unknown', code: null },
+};
+
+export const CODE_TO_TYPE = Object.fromEntries(
+  Object.entries(STEP_TYPES).filter(([, d]) => d.code != null).map(([k, d]) => [d.code, k]),
+);
+
+// Which fields each step type uses, in display order.
+// role: 'rate' (C), 'volt' (V), 'time' (s), 'cap' (fraction of nominal), 'count', 'target'
+const F = {
+  rate: { key: 'rate', label: 'Current', role: 'rate' },
+  rateLimit: { key: 'rate', label: 'Current limit', role: 'rate' },
+  voltCut: { key: 'volt', label: 'Cutoff voltage', role: 'volt' },
+  voltHold: { key: 'volt', label: 'Hold voltage', role: 'volt' },
+  stopRate: { key: 'stopRate', label: 'Stop current', role: 'rate' },
+  time: { key: 'time', label: 'Time limit', role: 'time' },
+  cap: { key: 'cap', label: 'Capacity limit', role: 'cap' },
+  target: { key: 'target', label: 'Loop back to', role: 'target' },
+  count: { key: 'count', label: 'Repeat', role: 'count' },
+};
+
+export const STEP_FIELDS = {
+  Rest: [F.time],
+  CC_Chg: [F.rate, F.voltCut, F.time, F.cap],
+  CC_DChg: [F.rate, F.voltCut, F.time, F.cap],
+  CV_Chg: [F.voltHold, F.stopRate, F.rateLimit, F.time, F.cap],
+  CV_DChg: [F.voltHold, F.stopRate, F.rateLimit, F.time, F.cap],
+  CCCV_Chg: [F.rate, F.voltHold, F.stopRate, F.time, F.cap],
+  CCCV_DChg: [F.rate, F.voltHold, F.stopRate, F.time, F.cap],
+  Cycle: [F.target, F.count],
+  End: [],
+  Unknown: [],
+};
+
+export const isCurrentStep = (type) => {
+  const k = STEP_TYPES[type]?.kind;
+  return k === 'chg' || k === 'dchg';
+};
+export const isCharge = (type) => STEP_TYPES[type]?.kind === 'chg';
+export const usesCV = (type) => type.startsWith('CV_') || type.startsWith('CCCV_');
+
+let counter = 0;
+export function newId() {
+  counter += 1;
+  return `s${Date.now().toString(36)}${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function makeStep(type, params = {}) {
+  return { id: newId(), type, ...params };
+}
+
+// Sensible defaults relative to the cell, so a new step is runnable immediately.
+export function defaultStep(type, cell) {
+  switch (type) {
+    case 'Rest': return makeStep(type, { time: 1800 });
+    case 'CC_Chg': return makeStep(type, { rate: 0.5, volt: cell.vMax });
+    case 'CC_DChg': return makeStep(type, { rate: 0.5, volt: cell.vMin });
+    case 'CV_Chg': return makeStep(type, { volt: cell.vMax, stopRate: 0.05 });
+    case 'CV_DChg': return makeStep(type, { volt: cell.vMin, stopRate: 0.05 });
+    case 'CCCV_Chg': return makeStep(type, { rate: 0.5, volt: cell.vMax, stopRate: 0.05 });
+    case 'CCCV_DChg': return makeStep(type, { rate: 0.5, volt: cell.vMin, stopRate: 0.05 });
+    case 'Cycle': return makeStep(type, { target: null, count: 10 });
+    default: return makeStep(type);
+  }
+}
+
+export function emptyProtocol() {
+  return {
+    name: 'Untitled protocol',
+    remark: '',
+    steps: [],
+    safety: { vUpper: null, vLower: null, cUpper: null },
+    record: { time: 10, volt: 0.01 },
+  };
+}
+
+export function indexOfId(steps, id) {
+  return steps.findIndex((s) => s.id === id);
+}
+
+// Loop spans [startIndex, cycleIndex] for every Cycle step with a valid backward target.
+export function loopSpans(steps) {
+  const spans = [];
+  steps.forEach((s, i) => {
+    if (s.type !== 'Cycle') return;
+    const start = indexOfId(steps, s.target);
+    spans.push({ cycleIndex: i, start, valid: start >= 0 && start < i, count: s.count });
+  });
+  return spans;
+}
+
+// Assign each valid loop a nesting depth for drawing brackets.
+export function loopLevels(steps) {
+  const spans = loopSpans(steps).filter((l) => l.valid);
+  spans.sort((a, b) => (a.cycleIndex - a.start) - (b.cycleIndex - b.start));
+  const placed = [];
+  for (const sp of spans) {
+    let level = 0;
+    for (const p of placed) {
+      const overlaps = !(p.cycleIndex < sp.start || p.start > sp.cycleIndex);
+      if (overlaps && p.level >= level) level = p.level + 1;
+    }
+    placed.push({ ...sp, level });
+  }
+  return placed;
+}
+
+export function cloneProtocol(p) {
+  return JSON.parse(JSON.stringify(p));
+}
+
+// Rewrites loop targets after steps were copied with new ids.
+export function duplicateSteps(steps) {
+  const map = new Map();
+  const copies = steps.map((s) => {
+    const c = { ...s, id: newId() };
+    map.set(s.id, c.id);
+    return c;
+  });
+  for (const c of copies) {
+    if (c.type === 'Cycle' && map.has(c.target)) c.target = map.get(c.target);
+  }
+  return copies;
+}

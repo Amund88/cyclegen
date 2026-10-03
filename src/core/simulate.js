@@ -1,0 +1,283 @@
+// Time-domain simulation of a protocol on the cell model.
+//
+// Each step runs with adaptive time steps until one of its limits fires; the
+// limit that fired is recorded as the step's end reason. Loops follow Neware
+// semantics: a Cycle step with count N runs its block N times in total, and
+// its counter resets when the loop exits so nested loops work.
+//
+// The point is not accurate electrochemistry. It is to get durations, the
+// order of events and the end reason of every step right enough that a broken
+// protocol (cutoff already met, safety limit at the charge voltage, SOC
+// walking away over a loop, ...) is visible on a time axis before it hits a
+// real channel.
+
+import { ocv, ocvSlope } from './cell.js';
+import { indexOfId, isCharge, usesCV } from './protocol.js';
+
+export const SIM_LIMITS = {
+  maxExecs: 200_000,
+  maxSamples: 3_000_000,
+  maxTime: 5 * 365 * 86400,
+  maxStepTime: 60 * 86400,
+};
+
+const CV_DEFAULT_LIMIT = 10; // C, stands in for "channel max" when a CV step has no current limit
+const RUNAWAY_SOC = 0.3;     // stop simulating once SOC is 30 % outside [0, 1]
+
+export function simulate(protocol, cell, options = {}) {
+  const lim = { ...SIM_LIMITS, ...options };
+  const steps = protocol.steps;
+  const T = [];
+  const V = [];
+  const I = [];
+  const Q = [];
+  const execs = [];
+  const events = [];
+  const passes = new Array(steps.length).fill(0);
+  const st = { t: 0, soc: cell.initialSoc, vrc: 0 };
+  let throughput = 0; // in units of nominal capacity
+  let stopped = 'end';
+
+  const vTerm = (soc, i, vrc) => ocv(cell, soc) + i * cell.r0 + vrc;
+  const push = (t, v, i, soc) => {
+    T.push(t); V.push(v); I.push(i); Q.push(soc);
+  };
+
+  push(0, vTerm(st.soc, 0, 0), 0, st.soc);
+
+  const safetyFor = (step) => step.safety ?? protocol.safety ?? {};
+
+  function runStep(step, index) {
+    const chg = isCharge(step.type);
+    const sign = chg ? 1 : -1;
+    const mode = step.type === 'Rest' ? 'rest' : usesCV(step.type) ? 'cv' : 'cc';
+    const hasVolt = Number.isFinite(step.volt);
+    const hasStop = step.stopRate > 0;
+    const timeLim = step.time > 0 ? step.time : Infinity;
+    const capLim = step.cap > 0 ? step.cap : Infinity;
+    const rateLim = step.rate > 0 ? step.rate : mode === 'cv' ? CV_DEFAULT_LIMIT : 0;
+    const safety = safetyFor(step);
+
+    const t0 = st.t;
+    const soc0 = st.soc;
+    const sampleStart = T.length;
+    const exec = {
+      stepIndex: index, pass: passes[index], t0, t1: t0, reason: null,
+      socStart: soc0, socEnd: soc0, vEnd: null, sampleStart, sampleEnd: sampleStart,
+      inrush: false, peakSoc: soc0, minSoc: soc0, safetyHit: null,
+    };
+
+    const finish = (reason) => {
+      exec.reason = reason;
+      exec.t1 = st.t;
+      exec.socEnd = st.soc;
+      exec.vEnd = V[V.length - 1];
+      exec.sampleEnd = T.length;
+      execs.push(exec);
+      return exec;
+    };
+
+    if (mode === 'rest' && timeLim === Infinity) return finish('no-limit');
+    if (mode === 'cc' && !(rateLim > 0)) return finish('invalid');
+    if (mode === 'cv' && !hasVolt) return finish('invalid');
+    if (mode === 'cc' && !hasVolt && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
+    if (mode === 'cv' && !hasStop && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
+
+    const currentFor = (s, h) => {
+      if (mode === 'rest') return 0;
+      if (mode === 'cc') return sign * rateLim;
+      // CV: solve V(t+h) = Vhold implicitly (OCV linearised over the interval) so
+      // stiff OCV regions don't oscillate; then clamp to the current limit.
+      const e = Math.exp(-h / cell.tau);
+      const k = Math.max(ocvSlope(cell, s.soc), 0);
+      let i = (step.volt - ocv(cell, s.soc) - s.vrc * e) / (cell.r0 + (k * h) / 3600 + cell.r1 * (1 - e));
+      i = chg ? Math.min(Math.max(i, 0), rateLim) : Math.max(Math.min(i, 0), -rateLim);
+      return i;
+    };
+    const advance = (s, i, h) => {
+      const e = Math.exp(-h / cell.tau);
+      return { t: s.t + h, soc: s.soc + (i * h) / 3600, vrc: i * cell.r1 + (s.vrc - i * cell.r1) * e };
+    };
+
+    // End conditions as g(state) >= 0. Ordered by priority when several fire together.
+    const conds = [];
+    const safetyConds = [];
+    if (Number.isFinite(safety.vUpper)) safetyConds.push(['safety-upper', (s, v) => v - safety.vUpper]);
+    if (Number.isFinite(safety.vLower)) safetyConds.push(['safety-lower', (s, v) => safety.vLower - v]);
+    if (Number.isFinite(safety.cUpper)) safetyConds.push(['safety-current', (s, v, i) => Math.abs(i) - safety.cUpper]);
+    // Normally a safety trip ends the run like it would on the channel. With
+    // ignoreSafety the run continues and the first trip per step is only noted.
+    if (!lim.ignoreSafety) conds.push(...safetyConds);
+    const noteSafety = (v, i) => {
+      if (!lim.ignoreSafety || exec.safetyHit) return;
+      for (const [kind, fn] of safetyConds) {
+        if (fn(st, v, i) >= 0) { exec.safetyHit = { kind, t: st.t }; return; }
+      }
+    };
+    if (mode === 'cc' && hasVolt) conds.push(['voltage', (s, v) => (chg ? v - step.volt : step.volt - v)]);
+    if (mode === 'cv' && hasStop) conds.push(['current', (s, v, i) => step.stopRate - Math.abs(i)]);
+    if (capLim < Infinity) conds.push(['capacity', (s) => Math.abs(s.soc - soc0) - capLim]);
+    conds.push(['runaway', (s) => Math.max(s.soc - (1 + RUNAWAY_SOC), -RUNAWAY_SOC - s.soc)]);
+
+    const evalAll = (s, i) => {
+      const v = vTerm(s.soc, i, s.vrc);
+      return { v, g: conds.map(([, fn]) => fn(s, v, i)) };
+    };
+
+    // Step start: the current changes instantly, so draw the jump at the same t.
+    let i = currentFor(st, 0);
+    let ev = evalAll(st, i);
+    push(st.t, ev.v, i, st.soc);
+    noteSafety(ev.v, i);
+    if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
+    const startHit = ev.g.findIndex((g) => g >= 0);
+    if (startHit >= 0) return finish(conds[startHit][0]);
+
+    let dt = 0.5;
+    for (;;) {
+      if (T.length >= lim.maxSamples) return finish('budget');
+      const elapsed = st.t - t0;
+      let dtMax;
+      if (mode === 'rest') dtMax = Math.min(600, Math.max(60, elapsed / 20));
+      else {
+        // Bound both SOC and voltage change per sample so knees stay resolved.
+        const rate = Math.max(Math.abs(i), 0.01);
+        const slope = Math.max(ocvSlope(cell, st.soc), 0.05);
+        dtMax = Math.min(60, 18 / rate, 36 / (slope * rate));
+      }
+      let h = Math.min(dt, dtMax, timeLim - elapsed);
+      if (mode === 'cc' && capLim < Infinity) {
+        h = Math.min(h, Math.max(((capLim - Math.abs(st.soc - soc0)) * 3600) / rateLim, 1e-3));
+      }
+      dt = Math.min(dt * 1.5, dtMax);
+
+      const prev = { ...st };
+      const gPrev = ev.g;
+      i = currentFor(prev, h);
+      let next = advance(prev, i, h);
+      ev = evalAll(next, i);
+
+      // Find the earliest condition crossing inside this interval and land on it.
+      let hit = -1;
+      let frac = 1;
+      ev.g.forEach((g, k) => {
+        if (g >= 0) {
+          const f = gPrev[k] < 0 ? gPrev[k] / (gPrev[k] - g) : 0;
+          if (hit < 0 || f < frac) { hit = k; frac = f; }
+        }
+      });
+      if (hit >= 0 && frac < 1) {
+        // Bisect on the interval so the step ends on its limit, not past it.
+        const g = conds[hit][1];
+        let lo = 0;
+        let hi = h;
+        for (let it = 0; it < 30 && hi - lo > 1e-3; it += 1) {
+          const mid = it === 0 ? Math.max(h * frac, 1e-6) : (lo + hi) / 2;
+          const im = currentFor(prev, mid);
+          const sm = advance(prev, im, mid);
+          if (g(sm, vTerm(sm.soc, im, sm.vrc), im) >= 0) hi = mid; else lo = mid;
+        }
+        i = currentFor(prev, hi);
+        next = advance(prev, i, hi);
+        ev = evalAll(next, i);
+      }
+
+      throughput += Math.abs(next.soc - prev.soc);
+      Object.assign(st, next);
+      if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
+      exec.peakSoc = Math.max(exec.peakSoc, st.soc);
+      exec.minSoc = Math.min(exec.minSoc, st.soc);
+      push(st.t, ev.v, i, st.soc);
+      noteSafety(ev.v, i);
+
+      if (hit >= 0) return finish(conds[hit][0]);
+      if (st.t - t0 >= timeLim - 1e-9) return finish('time');
+      if (st.t - t0 >= lim.maxStepTime) return finish('stuck');
+    }
+  }
+
+  const fatal = new Set(['no-limit', 'invalid', 'safety-upper', 'safety-lower', 'safety-current', 'runaway', 'stuck', 'budget']);
+  const counters = new Map();
+  let pc = 0;
+  let execTotal = 0;
+
+  while (pc < steps.length) {
+    const step = steps[pc];
+    if (step.type === 'End') { stopped = 'end-step'; break; }
+    if (step.type === 'Unknown') {
+      events.push({ kind: 'skipped', t: st.t, stepIndex: pc });
+      pc += 1;
+      continue;
+    }
+    if (step.type === 'Cycle') {
+      const target = indexOfId(steps, step.target);
+      const count = Math.floor(step.count);
+      if (target < 0 || target >= pc || !(count >= 1)) {
+        events.push({ kind: 'bad-loop', t: st.t, stepIndex: pc });
+        pc += 1;
+        continue;
+      }
+      const done = (counters.get(pc) ?? 0) + 1;
+      if (done < count) {
+        counters.set(pc, done);
+        pc = target;
+      } else {
+        counters.set(pc, 0);
+        pc += 1;
+      }
+      continue;
+    }
+
+    if (execTotal >= lim.maxExecs || st.t >= lim.maxTime) { stopped = 'budget'; break; }
+    passes[pc] += 1;
+    execTotal += 1;
+    const ex = runStep(step, pc);
+    if (fatal.has(ex.reason)) {
+      stopped = ex.reason;
+      events.push({ kind: ex.reason, t: st.t, stepIndex: pc });
+      break;
+    }
+    pc += 1;
+  }
+
+  return {
+    t: Float64Array.from(T),
+    v: Float32Array.from(V),
+    c: Float32Array.from(I),
+    soc: Float32Array.from(Q),
+    execs,
+    events,
+    passes,
+    stopped,
+    duration: st.t,
+    throughput,
+  };
+}
+
+// Index of the last sample with t <= time.
+export function sampleAt(sim, time) {
+  const t = sim.t;
+  let lo = 0;
+  let hi = t.length - 1;
+  if (hi < 0) return -1;
+  if (time <= t[0]) return 0;
+  if (time >= t[hi]) return hi;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid] <= time) lo = mid; else hi = mid;
+  }
+  return lo;
+}
+
+// Execution running at a given time (last one starting at or before it).
+export function execAt(sim, time) {
+  const ex = sim.execs;
+  let lo = 0;
+  let hi = ex.length - 1;
+  if (hi < 0) return null;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ex[mid].t0 <= time) lo = mid; else hi = mid - 1;
+  }
+  return ex[lo].t0 <= time ? ex[lo] : null;
+}

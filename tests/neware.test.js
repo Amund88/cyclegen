@@ -1,0 +1,131 @@
+import { describe, it, expect } from 'vitest';
+import { writeNeware, readNeware, fileToProtocol, UNITS } from '../src/neware/format.js';
+import { defaultCell } from '../src/core/cell.js';
+import { emptyProtocol, makeStep } from '../src/core/protocol.js';
+import { EXAMPLES } from '../src/core/examples.js';
+
+const cell = defaultCell('NMC');
+
+const attr = (xml, step, path) => {
+  // crude but explicit: find <StepN ...> block, then the element
+  const block = xml.split(`<Step${step} `)[1].split(`</Step${step}>`)[0];
+  const m = block.match(new RegExp(`<${path} Is_Select="(\\d)" Value="([^"]*)"`));
+  return m ? { sel: m[1], value: m[2] } : null;
+};
+
+describe('neware writer', () => {
+  const p = {
+    ...emptyProtocol(),
+    name: 'unit test',
+    steps: [
+      makeStep('Rest', { time: 3600 }),
+      makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 }),
+      makeStep('CC_DChg', { rate: 4.1 / 3, volt: 2.5 }),
+    ],
+    safety: { vUpper: 4.25, vLower: 2.4, cUpper: 2 },
+  };
+  p.steps.push(makeStep('Cycle', { target: p.steps[1].id, count: 100 }));
+  const xml = writeNeware(p, cell);
+
+  it('uses the reference unit scaling (V x1e4, A x1e6, s x1e3)', () => {
+    expect(UNITS).toEqual({ volt: 1e4, curr: 1e6, time: 1e3, cap: 3.6e9 });
+    expect(attr(xml, 1, 'Time')).toBeTruthy();
+    expect(xml).toContain('<Time Is_Select="1" Value="3600000" />');
+    expect(xml).toContain('<Curr Is_Select="1" Value="1500000" />'); // 0.5C x 3 Ah
+    expect(xml).toContain('<Volt Is_Select="1" Value="42000" />');
+    expect(xml).toContain('<Stop_Curr Is_Select="1" Value="150000" />');
+  });
+
+  it('writes integers only (4.1 A must not become 4099999.9999999995)', () => {
+    expect(xml).toContain('<Curr Is_Select="1" Value="4100000" />');
+    const values = [...xml.matchAll(/Is_Select="\d" Value="([^"]*)"/g)].map((m) => m[1]);
+    for (const v of values) expect(v).toMatch(/^-?\d+$/);
+  });
+
+  it('CC steps use Stop_Volt, CC-CV steps use Volt', () => {
+    const cc = xml.split('<Step3 ')[1].split('</Step3>')[0];
+    expect(cc).toContain('<Stop_Volt Is_Select="1" Value="25000" />');
+    expect(cc).toContain('<Volt Is_Select="0" Value="0" />');
+  });
+
+  it('loops point at the 1-based step number', () => {
+    const loop = xml.split('<Step4 ')[1].split('</Step4>')[0];
+    expect(loop).toContain('Step_Type="5"');
+    expect(loop).toContain('<Start_Step Is_Select="1" Value="2" />');
+    expect(loop).toContain('<Cycle_Count Is_Select="1" Value="100" />');
+  });
+
+  it('appends an End step and declares the right step count', () => {
+    expect(xml).toContain('<Step_Info Num="5">');
+    expect(xml).toContain('<Step5 Step_ID="5" Step_Type="6">');
+  });
+
+  it('keeps the 1024-character Pulse_StepArg intact', () => {
+    expect(xml).toContain(`<Pulse_StepArg Value="${'0'.repeat(1024)}" />`);
+  });
+
+  it('writes the safety window into every working step', () => {
+    for (const n of [1, 2, 3, 4]) {
+      const block = xml.split(`<Step${n} `)[1].split(`</Step${n}>`)[0];
+      expect(block).toMatch(/<Volt>\s*<Upper Is_Select="1" Value="42500" \/>\s*<Lower Is_Select="1" Value="24000" \/>/);
+      expect(block).toMatch(/<Curr>\s*<Upper Is_Select="1" Value="6000000" \/>/);
+    }
+  });
+});
+
+describe('neware reader', () => {
+  it('round-trips every example protocol', () => {
+    for (const ex of Object.values(EXAMPLES)) {
+      const p = ex.build(cell);
+      const back = fileToProtocol(readNeware(writeNeware(p, cell)), cell.capacityAh);
+      expect(back.steps).toHaveLength(p.steps.length);
+      back.steps.forEach((s, i) => {
+        const o = p.steps[i];
+        expect(s.type).toBe(o.type);
+        for (const k of ['rate', 'volt', 'stopRate', 'time', 'cap', 'count']) {
+          if (o[k] == null) expect(s[k]).toBeUndefined();
+          else expect(s[k]).toBeCloseTo(o[k], 6);
+        }
+        if (o.type === 'Cycle') {
+          expect(back.steps.findIndex((x) => x.id === s.target)).toBe(p.steps.findIndex((x) => x.id === o.target));
+        }
+      });
+      expect(back.safety.vUpper).toBeCloseTo(p.safety.vUpper, 6);
+      expect(back.safety.vLower).toBeCloseTo(p.safety.vLower, 6);
+    }
+  });
+
+  it('converts currents with the given capacity', () => {
+    const p = { ...emptyProtocol(), steps: [makeStep('CC_Chg', { rate: 1, volt: 4.2 })] };
+    const file = readNeware(writeNeware(p, cell)); // 3 A in the file
+    expect(file.steps[0].si.curr).toBeCloseTo(3, 9);
+    expect(fileToProtocol(file, 1.5).steps[0].rate).toBeCloseTo(2, 9);
+  });
+
+  it('keeps unknown step types and reports file problems', () => {
+    const xml = writeNeware({ ...emptyProtocol(), steps: [makeStep('Rest', { time: 1 })] }, cell)
+      .replace('Step_Type="4"', 'Step_Type="13"')
+      .replace('<Scale Value="1000" />', '<Scale Value="100" />')
+      .replace('<Step_Info Num="2">', '<Step_Info Num="3">');
+    const file = readNeware(xml);
+    expect(file.steps[0].type).toBe('Unknown');
+    expect(file.steps[0].code).toBe(13);
+    expect(file.warnings.join(' ')).toMatch(/Scale is 100/);
+    expect(file.warnings.join(' ')).toMatch(/declares 3 steps but the file contains 2/);
+  });
+
+  it('per-step safety limits survive when steps disagree', () => {
+    const xml = writeNeware({
+      ...emptyProtocol(),
+      steps: [makeStep('Rest', { time: 1 }), makeStep('Rest', { time: 1 })],
+      safety: { vUpper: 4.25, vLower: 2.4 },
+    }, cell).replace('<Upper Is_Select="1" Value="42500" />', '<Upper Is_Select="1" Value="43000" />');
+    const p = fileToProtocol(readNeware(xml), cell.capacityAh);
+    expect(p.steps[0].safety.vUpper).toBeCloseTo(4.3, 6);
+    expect(p.steps[1].safety.vUpper).toBeCloseTo(4.25, 6);
+  });
+
+  it('rejects files that are not Neware step files', () => {
+    expect(() => readNeware('<root><foo/></root>')).toThrow(/Not a Neware step file/);
+  });
+});

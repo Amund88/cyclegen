@@ -1,0 +1,100 @@
+# CycleGen — Neware protocol builder & checker
+
+Two tools on one time axis:
+
+- **Build** — assemble a protocol visually and export a Neware BTS7 step file (`.xml`).
+- **Inspect a file** — open an existing Neware step file and see what it will actually do, with bugs flagged.
+
+Both views simulate the protocol on a simple cell model and plot **voltage and current against time**.
+A step lane under the plot shows which step runs when, and issue markers sit at the moment a problem happens.
+
+All currents are **C-rates relative to the cell**: enter `0.5`, `C/3`, or even `1.5A` / `150mA` and it is
+converted to C with the nominal capacity in the side panel. Amps are only used in the exported file and
+shown alongside as a hint. In Inspect, file currents (A) are converted to C with the same capacity, so set
+the capacity of the cell the file was written for.
+
+## Using it
+
+```sh
+npm install
+npm run dev     # http://localhost:5173
+npm test
+npm run build
+```
+
+**Build view**
+
+- Add steps from the palette (inserted after the selection) or the `+` slots between cards. Drag cards to reorder.
+- Shift-click a range of steps, then **Wrap in loop**. Loops point at their start step by id, so moving or
+  deleting steps never silently retargets a loop. Brackets above the cards show loop spans and counts.
+- Click a point on the chart to select the step running at that time; selecting a step highlights every run
+  of it on the chart.
+- Time fields accept `90s`, `30m`, `1h30m`, `2d`, `1:30:00`.
+- Undo/redo, duplicate (`Ctrl+D`), delete (`Del`), arrow keys to move the selection.
+- The draft is kept in browser storage.
+
+**Inspect view**
+
+- Drop or open a `.xml` step file (read locally, nothing is uploaded), or use **Try a buggy example**.
+- The step table shows the raw values from the file next to what they mean in C, V and seconds, how many times
+  each step ran, how long it took and **what ended it** (cutoff voltage, stop current, time limit, safety trip…).
+- **Edit in builder →** copies the file into the Build view.
+
+**Run past safety trips** (side panel): off, the simulation stops where the channel would stop the test.
+On, it keeps going and records each trip, which is how you find the second and third bug in one pass.
+
+## What the checks catch
+
+Static, from the step list:
+
+- Charge voltage above the cell max, discharge cutoff below the cell min, rates above the cell's max C.
+- Safety limits at or inside the charge/discharge voltages (trips at the end of every charge), or only a few mV
+  outside them; no safety limits at all; current safety at or below a programmed current.
+- CC-CV stop current ≥ CC current; steps with no end condition; CC steps with no cutoff voltage.
+- Loops that point forward or at nothing, loops that overlap without nesting, repeat counts < 1 or = 1,
+  loops with no charge or discharge, steps after an End step, unknown Neware step types.
+
+From the simulated run:
+
+- Safety trips, with the time and step where they happen.
+- Steps that end immediately because their cutoff is already met (e.g. a CC charge to 4.2 V right after a
+  CC-CV to 4.2 V, or a charge pulse at 100 % SOC).
+- Over/under-charge beyond nominal capacity; cutoffs the cell can never reach.
+- Time or capacity limits that end a step before its voltage/current condition.
+- SOC drifting across loop iterations (unbalanced charge/discharge).
+- CV steps whose inrush current is only limited by the channel.
+
+## The simulation model
+
+OCV(SOC) curve per chemistry (rescaled so 0–100 % SOC spans the cell's min–max voltage), a series resistance
+and one RC pair, with resistances given as overpotential per C. CV phases are solved implicitly. Each step runs
+with adaptive time steps and ends exactly on the limit that fires. Loops follow Neware semantics: a Cycle step
+with count *N* runs its block *N* times in total, and inner loop counters reset when the loop exits.
+
+It is meant for timing, ordering and end conditions — not for predicting capacity or fitting data. Every result
+depends on the assumed starting SOC, which is in the side panel.
+
+## Neware file format notes
+
+Written as BTS7 config version 15 with `Scale=1000`, using the unit scaling of the original Python writer
+(`reference/AW_Neware_Method_Writer.py`): voltage ×1e4 (0.1 mV), current ×1e6 (µA), time ×1e3 (ms),
+capacity Ah×3.6e9. All values are written as integers. CC steps use `Stop_Volt`; CV and CC-CV steps use
+`Volt` + `Stop_Curr` (+ `Curr` as the CC current / CV current limit). Loops use `Start_Step` (1-based) and
+`Cycle_Count`. The safety window and record conditions are written into every step.
+
+Still to confirm against BTS itself:
+
+- whether `Cycle_Count = N` means N runs in total (assumed) or N repeats after the first;
+- the `Cap` limit unit;
+- whether a `Curr` value on a pure CV step is honoured as a current limit.
+
+## Layout
+
+```
+src/core/      cell model, protocol model, simulator, checks, examples (no DOM)
+src/neware/    Neware XML read/write
+src/ui/        time chart, builder strip/inspector, side panel, step table
+src/main.js    app state, undo, persistence, wiring
+tests/         vitest: simulator, checks, Neware round-trip, parsing
+reference/     original Python writer, kept for unit provenance
+```

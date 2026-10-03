@@ -1,254 +1,638 @@
 import './style.css';
-import { createStep, stepsToXmlDoc } from './step-model.js';
-import { writeXml } from './neware-xml.js';
-import { initAI, getSavedApiKey, generateStepsFromPrompt } from './ai-service.js';
-import { renderViz } from './viz.js';
+import { defaultCell, CHEMISTRIES } from './core/cell.js';
+import {
+  emptyProtocol, defaultStep, makeStep, indexOfId, cloneProtocol, duplicateSteps, STEP_FIELDS,
+} from './core/protocol.js';
+import { lint, summarize } from './core/lint.js';
+import { EXAMPLES } from './core/examples.js';
+import { writeNeware, readNeware, fileToProtocol } from './neware/format.js';
+import { createRunner } from './runner.js';
+import { TimeChart } from './ui/chart.js';
+import { renderPalette, renderStrip, renderInspector, renderInsertMenu } from './ui/builder.js';
+import { renderSide, renderIssues, summaryChips, renderStepTable } from './ui/panels.js';
+import { escapeHtml } from './core/format.js';
 
-// State Management
+const STORE_KEY = 'cyclegen.v2';
+
+// ---------------- state ----------------
+
 const state = {
-  steps: [],
-  metadata: {
-    Creator: 'AI Assistant',
-    Remark: 'Generated Protocol'
+  tab: 'build',
+  cell: defaultCell('NMC'),
+  options: { ignoreSafety: false },
+  build: {
+    protocol: emptyProtocol(),
+    selected: new Set(),
+    anchor: null,
+    sim: null,
+    issues: [],
+    undo: [],
+    redo: [],
   },
-  recordParams: { Time: 1, Volt: 0.05, Curr: 0.05 },
-  safetyParams: { Volt_Upper: 4.3, Volt_Lower: 2.0, Cap_Upper: 5.0 }
+  inspect: {
+    file: null,
+    fileName: '',
+    protocol: null,
+    sim: null,
+    issues: [],
+    selectedIndex: null,
+    error: '',
+  },
 };
 
-// Initialize App
-function init() {
-  const app = document.querySelector('#app');
-  
-  app.innerHTML = `
-    <header>
-      <div class="brand-title">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-        </svg>
-        Neware CycleGen <span>AI</span>
-      </div>
-      <div style="display: flex; gap: var(--spacing-sm); align-items: center;">
-        <input type="password" id="gemini-api-key" placeholder="Gemini API Key" style="width: 200px; padding: 0.4rem 0.75rem;" value="${getSavedApiKey()}">
-        <button id="btn-export" class="btn btn-primary">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-          Export XML
-        </button>
-      </div>
-    </header>
-    
-    <div class="layout-core">
-      <aside class="sidebar">
-        <div class="sidebar-header">
-          <div class="form-group">
-            <label>Generate via AI</label>
-            <textarea id="ai-prompt" placeholder="e.g. Charge at 0.5A to 4.2V, then rest for 1 hour..." style="resize: vertical; min-height: 60px; margin-bottom: 0.5rem;"></textarea>
-            <button id="btn-ai-generate" class="btn btn-primary" style="width: 100%;">Generate Steps</button>
-          </div>
-          
-          <div style="height: 1px; background: rgba(255,255,255,0.05); margin: var(--spacing-md) 0;"></div>
-          
-          <div class="form-group" style="margin-bottom: 0;">
-            <label>Add Step Manually</label>
-            <div style="display: flex; gap: 0.5rem;">
-              <select id="step-selector">
-                <option value="Rest">Rest</option>
-                <option value="CC_Chg">Constant Current Charge</option>
-                <option value="CC_DChg">Constant Current Discharge</option>
-                <option value="CV_Chg">Constant Voltage Charge</option>
-                <option value="CV_DChg">Constant Voltage Discharge</option>
-                <option value="CCCV_Chg">CC-CV Charge</option>
-                <option value="CCCV_DChg">CC-CV Discharge</option>
-                <option value="Cycle">Cycle Loop</option>
-              </select>
-              <button id="btn-add-step" class="btn btn-secondary">Add</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="step-list" class="sidebar-content">
-          <!-- Steps will be rendered here -->
-        </div>
-      </aside>
-
-      <main class="canvas">
-        <div class="canvas-section">
-          <h2 class="section-title">Protocol Visualization</h2>
-          <div id="viz-container" class="viz-box">
-            <span>No steps added yet</span>
-          </div>
-        </div>
-        
-        <div class="canvas-section">
-          <h2 class="section-title">Global Settings</h2>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--spacing-md);">
-            <div class="form-group">
-              <label>Chemistry Preset</label>
-              <select id="chemistry-preset">
-                <option value="Custom">Custom</option>
-                <option value="NMC">NMC (4.2V - 2.8V)</option>
-                <option value="LFP">LFP (3.65V - 2.5V)</option>
-                <option value="LCO">LCO (4.35V - 3.0V)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Upper Voltage Safety (V)</label>
-              <input type="number" step="0.01" value="4.3" id="global-volt-upper">
-            </div>
-            <div class="form-group">
-              <label>Lower Voltage Safety (V)</label>
-              <input type="number" step="0.01" value="2.0" id="global-volt-lower">
-            </div>
-          </div>
-        </div>
-      </main>
-    </div>
-  `;
-
-  bindEvents();
-  renderSteps();
-  
-  const savedKey = getSavedApiKey();
-  if (savedKey) initAI(savedKey);
-}
-
-function bindEvents() {
-  document.getElementById('btn-add-step').addEventListener('click', () => {
-    const type = document.getElementById('step-selector').value;
-    const defaultParams = getDefaultParams(type);
-    const newStep = createStep(type, defaultParams);
-    state.steps.push(newStep);
-    renderSteps();
-    updateViz();
-  });
-
-  document.getElementById('btn-export').addEventListener('click', handleExport);
-  
-  document.getElementById('gemini-api-key').addEventListener('change', (e) => {
-    initAI(e.target.value);
-  });
-
-  document.getElementById('btn-ai-generate').addEventListener('click', async () => {
-    const prompt = document.getElementById('ai-prompt').value;
-    if (!prompt) return;
-    
-    const btn = document.getElementById('btn-ai-generate');
-    const originalText = btn.innerHTML;
-    btn.innerHTML = 'Generating...';
-    btn.disabled = true;
-
-    try {
-      const generatedSteps = await generateStepsFromPrompt(prompt);
-      const newSteps = generatedSteps.map(s => createStep(s.type, s.params));
-      state.steps = state.steps.concat(newSteps);
-      
-      renderSteps();
-      updateViz();
-      document.getElementById('ai-prompt').value = '';
-    } catch (err) {
-      alert("AI Generation failed: " + err.message);
-    } finally {
-      btn.innerHTML = originalText;
-      btn.disabled = false;
-    }
-  });
-  
-  document.getElementById('chemistry-preset').addEventListener('change', (e) => {
-    const presets = {
-      'NMC': { upper: 4.2, lower: 2.8 },
-      'LFP': { upper: 3.65, lower: 2.5 },
-      'LCO': { upper: 4.35, lower: 3.0 },
-      'Custom': { upper: 4.3, lower: 2.0 }
-    };
-    const val = presets[e.target.value];
-    if (val) {
-      document.getElementById('global-volt-upper').value = val.upper;
-      document.getElementById('global-volt-lower').value = val.lower;
-    }
-  });
-}
-
-function getDefaultParams(type) {
-  switch (type) {
-    case 'Rest': return { Time: 60 };
-    case 'CC_Chg': return { Curr: 0.5, Volt: 4.2 };
-    case 'CC_DChg': return { Curr: 0.5, Volt: 2.5 };
-    case 'CCCV_Chg': return { Curr: 0.5, Volt: 4.2, Stop_Curr: 0.05 };
-    case 'Cycle': return { Start_Step: 1, Cycle_Count: 10 };
-    default: return {};
-  }
-}
-
-function renderSteps() {
-  const container = document.getElementById('step-list');
-  
-  if (state.steps.length === 0) {
-    container.innerHTML = '<div style="text-align: center; color: var(--text-muted); font-size: 0.85rem; padding: 2rem 0;">No steps added.</div>';
-    return;
-  }
-
-  container.innerHTML = state.steps.map((step, idx) => `
-    <div class="step-item">
-      <div class="step-header">
-        <div class="step-title">${idx + 1}. ${step.label}</div>
-        <div class="step-actions">
-          <button onclick="removeStep(${idx})" title="Remove step">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        </div>
-      </div>
-      <div class="step-params">
-        ${Object.entries(step.params).map(([k, v]) => `
-          <div class="param-input">
-            <label>${k}</label>
-            <input type="number" step="any" value="${v}" onchange="updateStepParam(${idx}, '${k}', this.value)">
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  `).join('');
-}
-
-window.removeStep = (idx) => {
-  state.steps.splice(idx, 1);
-  renderSteps();
-  updateViz();
-};
-
-window.updateStepParam = (idx, key, value) => {
-  state.steps[idx].params[key] = parseFloat(value);
-  updateViz();
-};
-
-function updateViz() {
-  const container = document.getElementById('viz-container');
-  renderViz(state.steps, container);
-}
-
-function handleExport() {
-  if (state.steps.length === 0) {
-    alert("Please add at least one step before exporting.");
-    return;
-  }
-
-  state.safetyParams.Volt_Upper = parseFloat(document.getElementById('global-volt-upper').value);
-  state.safetyParams.Volt_Lower = parseFloat(document.getElementById('global-volt-lower').value);
-
+function load() {
   try {
-    const doc = stepsToXmlDoc(state.steps, state.metadata, state.recordParams, state.safetyParams);
-    const xml = writeXml(doc);
-    
-    const blob = new Blob([xml], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'cycle_program.xml';
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch (err) {
-    console.error(err);
-    alert("Error generating XML: " + err.message);
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
+    if (saved?.cell) state.cell = { ...defaultCell(saved.cell.chemistry), ...saved.cell };
+    if (saved?.protocol) state.build.protocol = { ...emptyProtocol(), ...saved.protocol };
+    if (saved?.options) state.options = { ...state.options, ...saved.options };
+    return !!saved?.protocol;
+  } catch {
+    return false;
   }
 }
 
-// Boot
-init();
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ cell: state.cell, protocol: state.build.protocol, options: state.options }));
+  } catch { /* storage unavailable: fine */ }
+}
+
+// ---------------- layout ----------------
+
+const app = document.querySelector('#app');
+app.innerHTML = `
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">⚡</span> CycleGen <span class="brand-sub">Neware protocol builder &amp; checker</span></div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="build">Build</button>
+      <button role="tab" data-tab="inspect">Inspect a file</button>
+    </nav>
+    <div class="top-stats" id="top-stats"></div>
+  </header>
+  <div class="layout">
+    <aside class="side" id="side"></aside>
+    <main class="main">
+      <section class="view" id="view-build">
+        <div class="toolbar">
+          <input id="proto-name" class="name-input" aria-label="Protocol name">
+          <div class="spacer"></div>
+          <select id="example-select" aria-label="Load example">
+            <option value="">Start from example…</option>
+            ${Object.entries(EXAMPLES).map(([k, e]) => `<option value="${k}">${escapeHtml(e.label)}</option>`).join('')}
+          </select>
+          <button class="btn" id="btn-import">Import XML</button>
+          <button class="btn" id="btn-undo" title="Undo (Ctrl+Z)">↶</button>
+          <button class="btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+          <button class="btn" id="btn-clear">Clear</button>
+          <button class="btn btn-primary" id="btn-export">Export Neware XML</button>
+        </div>
+        <div class="card-panel"><div id="chart-build"></div></div>
+        <div class="card-panel strip-panel">
+          <div class="palette" id="palette"></div>
+          <div class="strip" id="strip" tabindex="0" aria-label="Protocol steps"></div>
+        </div>
+        <div class="lower">
+          <div class="card-panel" id="inspector"></div>
+          <div class="card-panel" id="issues-build"></div>
+        </div>
+      </section>
+      <section class="view" id="view-inspect" hidden>
+        <div class="toolbar">
+          <button class="btn btn-primary" id="btn-open">Open Neware XML…</button>
+          <button class="btn" id="btn-inspect-example">Try a buggy example</button>
+          <div class="file-meta" id="file-meta"></div>
+          <div class="spacer"></div>
+          <button class="btn" id="btn-to-build" disabled>Edit in builder →</button>
+        </div>
+        <div class="dropzone" id="dropzone">
+          <div class="dz-inner">
+            <div class="dz-title">Drop a Neware step file (.xml) here</div>
+            <div class="muted">It is read in your browser; nothing is uploaded. Currents are shown as C-rates using the cell capacity on the left.</div>
+            <div class="dz-error" id="dz-error"></div>
+          </div>
+        </div>
+        <div id="inspect-body" hidden>
+          <div class="card-panel"><div id="chart-inspect"></div></div>
+          <div class="lower">
+            <div class="card-panel" id="issues-inspect"></div>
+            <div class="card-panel table-panel" id="step-table"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="menu" id="insert-menu" hidden></div>
+  <input type="file" id="file-input" accept=".xml,text/xml,application/xml" hidden>
+  <div class="toast" id="toast" hidden></div>`;
+
+const $ = (sel) => document.querySelector(sel);
+const runBuild = createRunner();
+const runInspect = createRunner();
+
+const buildChart = new TimeChart($('#chart-build'), {
+  emptyText: 'Add steps to see the protocol on a time axis.',
+  onPick: (idx) => {
+    const s = state.build.protocol.steps[idx];
+    if (s) actions.select(s.id);
+  },
+  onIssue: (iss) => pickIssue(iss),
+});
+const inspectChart = new TimeChart($('#chart-inspect'), {
+  emptyText: 'Nothing runs in this file.',
+  onPick: (idx) => selectInspectRow(idx),
+  onIssue: (iss) => pickInspectIssue(iss),
+});
+
+function toast(msg, kind = '') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = `toast ${kind}`;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 3200);
+}
+
+// ---------------- build: actions ----------------
+
+const B = state.build;
+
+function commit(mutator) {
+  B.undo.push(JSON.stringify(B.protocol));
+  if (B.undo.length > 200) B.undo.shift();
+  B.redo = [];
+  mutator(B.protocol);
+  changed();
+}
+
+function selectedIndices() {
+  return B.protocol.steps.map((s, i) => (B.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
+}
+
+const actions = {
+  select(id, { range = false, toggle = false } = {}) {
+    const steps = B.protocol.steps;
+    if (!id) { B.selected = new Set(); B.anchor = null; }
+    else if (range && B.anchor && indexOfId(steps, B.anchor) >= 0) {
+      const a = indexOfId(steps, B.anchor);
+      const b = indexOfId(steps, id);
+      B.selected = new Set(steps.slice(Math.min(a, b), Math.max(a, b) + 1).map((s) => s.id));
+    } else if (toggle) {
+      if (B.selected.has(id)) B.selected.delete(id); else B.selected.add(id);
+      B.anchor = id;
+    } else {
+      B.selected = new Set([id]);
+      B.anchor = id;
+    }
+    renderBuild();
+  },
+  insertAt(type, index) {
+    const step = defaultStep(type, state.cell);
+    commit((p) => {
+      if (type === 'Cycle') {
+        // Default: loop back over the contiguous block before it, up to the previous loop.
+        let start = index - 1;
+        while (start > 0 && p.steps[start - 1].type !== 'Cycle') start -= 1;
+        step.target = p.steps[Math.max(0, start)]?.id ?? null;
+      }
+      p.steps.splice(index, 0, step);
+    });
+    B.selected = new Set([step.id]);
+    B.anchor = step.id;
+    renderBuild();
+  },
+  insertAfterSelection(type) {
+    const idx = selectedIndices();
+    actions.insertAt(type, idx.length ? idx[idx.length - 1] + 1 : B.protocol.steps.length);
+  },
+  openInsertMenu(index, anchor) {
+    renderInsertMenu($('#insert-menu'), anchor, (type) => actions.insertAt(type, index));
+  },
+  move(id, toIndex) {
+    commit((p) => {
+      const from = indexOfId(p.steps, id);
+      if (from < 0) return;
+      const [s] = p.steps.splice(from, 1);
+      p.steps.splice(toIndex > from ? toIndex - 1 : toIndex, 0, s);
+    });
+  },
+  updateStep(id, patch) {
+    commit((p) => {
+      const s = p.steps.find((x) => x.id === id);
+      if (!s) return;
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) delete s[k]; else s[k] = v;
+      }
+    });
+  },
+  changeType(id, type) {
+    commit((p) => {
+      const i = indexOfId(p.steps, id);
+      if (i < 0) return;
+      const old = p.steps[i];
+      const fresh = defaultStep(type, state.cell);
+      // Keep values that mean the same thing in the new type.
+      const keep = new Set((STEP_FIELDS[type] ?? []).map((f) => f.key));
+      const sameDirection = type.endsWith('DChg') === old.type.endsWith('DChg');
+      for (const k of keep) {
+        if (k === 'volt' && !sameDirection) continue;
+        if (old[k] !== undefined) fresh[k] = old[k];
+      }
+      fresh.id = old.id;
+      p.steps[i] = fresh;
+    });
+  },
+  deleteSelection() {
+    if (!B.selected.size) return;
+    const idx = selectedIndices();
+    commit((p) => {
+      // A loop whose start is deleted moves to the next surviving step in its block.
+      p.steps.forEach((s, ci) => {
+        if (s.type !== 'Cycle' || !B.selected.has(s.target) || B.selected.has(s.id)) return;
+        const from = indexOfId(p.steps, s.target);
+        const next = p.steps.slice(from, ci).find((x) => !B.selected.has(x.id));
+        s.target = next?.id ?? null;
+      });
+      p.steps = p.steps.filter((x) => !B.selected.has(x.id));
+    });
+    const next = B.protocol.steps[Math.min(idx[0], B.protocol.steps.length - 1)];
+    B.selected = new Set(next ? [next.id] : []);
+    B.anchor = next?.id ?? null;
+    renderBuild();
+  },
+  duplicateSelection() {
+    const idx = selectedIndices();
+    if (!idx.length) return;
+    let copies = [];
+    commit((p) => {
+      copies = duplicateSteps(idx.map((i) => p.steps[i]));
+      p.steps.splice(idx[idx.length - 1] + 1, 0, ...copies);
+    });
+    B.selected = new Set(copies.map((c) => c.id));
+    B.anchor = copies[0]?.id ?? null;
+    renderBuild();
+  },
+  wrapLoop(count) {
+    const idx = selectedIndices();
+    if (!idx.length) return;
+    const loop = makeStep('Cycle', { target: B.protocol.steps[idx[0]].id, count });
+    commit((p) => { p.steps.splice(idx[idx.length - 1] + 1, 0, loop); });
+    B.selected = new Set([loop.id]);
+    B.anchor = loop.id;
+    renderBuild();
+  },
+  zoomToStep(index) {
+    const ex = B.sim?.execs.find((e) => e.stepIndex === index);
+    if (ex) buildChart.focusExec(ex);
+  },
+  undo() {
+    if (!B.undo.length) return;
+    B.redo.push(JSON.stringify(B.protocol));
+    B.protocol = JSON.parse(B.undo.pop());
+    changed();
+  },
+  redo() {
+    if (!B.redo.length) return;
+    B.undo.push(JSON.stringify(B.protocol));
+    B.protocol = JSON.parse(B.redo.pop());
+    changed();
+  },
+  setChemistry(chem) {
+    const c = CHEMISTRIES[chem];
+    state.cell = { ...state.cell, chemistry: chem, vMax: c.vMax, vMin: c.vMin };
+    cellChanged();
+  },
+  updateCell(patch) {
+    state.cell = { ...state.cell, ...patch };
+    if (state.cell.vMin >= state.cell.vMax) toast('Min voltage must be below max voltage.', 'error');
+    cellChanged();
+  },
+  updateSafety(patch) {
+    commit((p) => { p.safety = { ...p.safety, ...patch }; });
+  },
+  updateRecord(patch) {
+    commit((p) => { p.record = { ...p.record, ...patch }; });
+  },
+  suggestSafety() {
+    const c = state.cell;
+    const maxRate = Math.max(c.maxChargeC, c.maxDischargeC);
+    actions.updateSafety({ vUpper: +(c.vMax + 0.05).toFixed(3), vLower: +(c.vMin - 0.1).toFixed(3), cUpper: +(maxRate * 1.2).toFixed(2) });
+  },
+  setOption(key, value) {
+    state.options[key] = value;
+    save();
+    simulateBuild();
+    if (state.inspect.file) simulateInspect();
+  },
+};
+
+function cellChanged() {
+  save();
+  simulateBuild();
+  if (state.inspect.file) reinterpretInspect();
+  rerender();
+}
+
+// Re-render after the event that caused the change has finished, so Tab has
+// already moved focus; the renderers then restore focus by element id.
+function rerender() {
+  setTimeout(() => {
+    withFocus(() => {
+      renderBuild();
+      renderSidePanel();
+    });
+  });
+}
+
+function withFocus(fn) {
+  const id = document.activeElement?.id;
+  fn();
+  if (id && document.activeElement?.id !== id) document.getElementById(id)?.focus();
+}
+
+function changed() {
+  const ids = new Set(B.protocol.steps.map((s) => s.id));
+  B.selected = new Set([...B.selected].filter((id) => ids.has(id)));
+  save();
+  rerender();
+  simulateBuild();
+}
+
+let simTimer = null;
+function simulateBuild() {
+  clearTimeout(simTimer);
+  simTimer = setTimeout(async () => {
+    const protocol = cloneProtocol(B.protocol);
+    const cell = { ...state.cell };
+    if (!protocol.steps.length) {
+      B.sim = null;
+      B.issues = lint(protocol, cell, null);
+      withFocus(renderBuild);
+      return;
+    }
+    try {
+      const sim = await runBuild(protocol, cell, state.options);
+      B.sim = sim;
+      B.issues = lint(B.protocol, state.cell, sim);
+    } catch (err) {
+      B.sim = null;
+      B.issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
+    }
+    withFocus(renderBuild);
+  }, 60);
+}
+
+// ---------------- build: render ----------------
+
+function renderBuild() {
+  const ctx = { protocol: B.protocol, sim: B.sim, issues: B.issues, selected: B.selected, cell: state.cell };
+  const nameInput = $('#proto-name');
+  if (document.activeElement !== nameInput) nameInput.value = B.protocol.name;
+  renderStrip($('#strip'), ctx, actions);
+  renderInspector($('#inspector'), ctx, actions);
+  renderIssues($('#issues-build'), B.issues, { onPick: pickIssue });
+  buildChart.setData({ sim: B.sim, cell: state.cell, safety: B.protocol.safety, issues: B.issues, steps: B.protocol.steps });
+  buildChart.setSelection(selectedIndices());
+  $('#btn-undo').disabled = !B.undo.length;
+  $('#btn-redo').disabled = !B.redo.length;
+  if (state.tab === 'build') summaryChips($('#top-stats'), summarize(B.sim), B.issues);
+}
+
+function pickIssue(iss) {
+  const step = B.protocol.steps[iss.stepIndex];
+  if (step) {
+    B.selected = new Set([step.id]);
+    B.anchor = step.id;
+    renderBuild();
+  }
+  if (Number.isFinite(iss.t)) buildChart.focusTime(iss.t);
+  else if (iss.stepIndex != null) actions.zoomToStep(iss.stepIndex);
+}
+
+// ---------------- inspect ----------------
+
+const I = state.inspect;
+
+function openFileText(text, name) {
+  try {
+    I.file = readNeware(text);
+    I.fileName = name;
+    I.error = '';
+    I.selectedIndex = null;
+    reinterpretInspect();
+  } catch (err) {
+    I.error = `${name}: ${err.message}`;
+    renderInspect();
+  }
+}
+
+function reinterpretInspect() {
+  I.protocol = fileToProtocol(I.file, state.cell.capacityAh, I.fileName.replace(/\.xml$/i, ''));
+  renderSidePanel();
+  simulateInspect();
+}
+
+async function simulateInspect() {
+  I.sim = null;
+  I.issues = [];
+  renderInspect();
+  try {
+    I.sim = await runInspect(cloneProtocol(I.protocol), { ...state.cell }, state.options);
+    I.issues = lint(I.protocol, state.cell, I.sim);
+  } catch (err) {
+    I.issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
+  }
+  renderInspect();
+}
+
+function selectInspectRow(idx) {
+  I.selectedIndex = idx;
+  renderInspect();
+}
+
+function pickInspectIssue(iss) {
+  if (iss.stepIndex != null) I.selectedIndex = iss.stepIndex;
+  renderInspect();
+  if (Number.isFinite(iss.t)) inspectChart.focusTime(iss.t);
+  else {
+    const ex = I.sim?.execs.find((e) => e.stepIndex === iss.stepIndex);
+    if (ex) inspectChart.focusExec(ex);
+  }
+}
+
+function renderInspect() {
+  const has = !!I.file;
+  $('#dropzone').classList.toggle('compact', has);
+  $('#dz-error').textContent = I.error;
+  $('#inspect-body').hidden = !has;
+  $('#btn-to-build').disabled = !has;
+  if (!has) { $('#file-meta').innerHTML = ''; return; }
+  const m = I.file.meta;
+  $('#file-meta').innerHTML = `<b>${escapeHtml(I.fileName)}</b>
+    <span class="muted">${I.file.steps.length} steps · v${escapeHtml(m.version)}${m.creator ? ` · by ${escapeHtml(m.creator)}` : ''}${m.remark ? ` · “${escapeHtml(m.remark)}”` : ''}</span>`;
+  const fileWarn = I.file.warnings.map((w) => ({ severity: 'warn', code: 'file', message: w }));
+  renderIssues($('#issues-inspect'), I.issues, { extra: fileWarn, onPick: pickInspectIssue });
+  renderStepTable($('#step-table'), {
+    file: I.file, protocol: I.protocol, sim: I.sim, issues: I.issues, selectedIndex: I.selectedIndex, cell: state.cell,
+  }, selectInspectRow);
+  inspectChart.setData({ sim: I.sim, cell: state.cell, safety: I.protocol.safety, issues: I.issues, steps: I.protocol.steps });
+  inspectChart.setSelection(I.selectedIndex != null ? [I.selectedIndex] : []);
+  if (state.tab === 'inspect') summaryChips($('#top-stats'), I.sim ? summarize(I.sim) : null, [...I.issues, ...fileWarn]);
+}
+
+// ---------------- shared ----------------
+
+function renderSidePanel() {
+  const inspect = state.tab === 'inspect' && I.protocol;
+  renderSide($('#side'), {
+    cell: state.cell,
+    protocol: inspect ? I.protocol : B.protocol,
+    editableSafety: !inspect,
+    options: state.options,
+    tab: state.tab,
+  }, actions);
+}
+
+function setTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  $('#view-build').hidden = tab !== 'build';
+  $('#view-inspect').hidden = tab !== 'inspect';
+  renderSidePanel();
+  if (tab === 'build') renderBuild(); else renderInspect();
+}
+
+function readFile(file, then) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    let text;
+    try { text = new TextDecoder('gb18030').decode(reader.result); } catch { text = new TextDecoder().decode(reader.result); }
+    then(text, file.name);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function download(text, name) {
+  const blob = new Blob([text], { type: 'application/xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---------------- events ----------------
+
+document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+renderPalette($('#palette'), actions);
+
+$('#proto-name').addEventListener('change', (e) => commit((p) => { p.name = e.target.value.trim() || 'Untitled protocol'; }));
+$('#example-select').addEventListener('change', (e) => {
+  const ex = EXAMPLES[e.target.value];
+  e.target.value = '';
+  if (!ex) return;
+  const p = ex.build(state.cell);
+  commit((cur) => Object.assign(cur, p));
+  B.selected = new Set();
+  renderBuild();
+  buildChart.fit();
+});
+$('#btn-clear').addEventListener('click', () => {
+  commit((p) => Object.assign(p, emptyProtocol()));
+  B.selected = new Set();
+  renderBuild();
+});
+$('#btn-undo').addEventListener('click', () => actions.undo());
+$('#btn-redo').addEventListener('click', () => actions.redo());
+
+let importTarget = 'build';
+$('#btn-import').addEventListener('click', () => { importTarget = 'build'; $('#file-input').click(); });
+$('#btn-open').addEventListener('click', () => { importTarget = 'inspect'; $('#file-input').click(); });
+$('#file-input').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  readFile(f, (text, name) => {
+    if (importTarget === 'inspect') { openFileText(text, name); return; }
+    try {
+      const file = readNeware(text);
+      const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
+      commit((cur) => Object.assign(cur, p));
+      B.selected = new Set();
+      renderBuild();
+      buildChart.fit();
+      toast(`Imported ${file.steps.length} steps; currents converted at ${state.cell.capacityAh} Ah.`);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+});
+
+$('#btn-export').addEventListener('click', () => {
+  const p = B.protocol;
+  if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
+  const errors = B.issues.filter((x) => x.severity === 'error').length;
+  if (errors && !window.confirm(`This protocol has ${errors} error(s). Export anyway?`)) return;
+  const name = `${(p.name || 'protocol').replace(/[^\w.-]+/g, '_')}.xml`;
+  download(writeNeware(p, state.cell), name);
+  toast(`Exported ${name} — currents written in A at ${state.cell.capacityAh} Ah.`);
+});
+
+$('#btn-inspect-example').addEventListener('click', () => {
+  const xml = writeNeware(EXAMPLES.buggy.build(state.cell), state.cell);
+  openFileText(xml, 'buggy_example.xml');
+});
+$('#btn-to-build').addEventListener('click', () => {
+  if (!I.protocol) return;
+  const p = cloneProtocol(I.protocol);
+  commit((cur) => Object.assign(cur, p));
+  B.selected = new Set();
+  setTab('build');
+  buildChart.fit();
+});
+
+const dz = $('#view-inspect');
+dz.addEventListener('dragover', (e) => { e.preventDefault(); $('#dropzone').classList.add('over'); });
+dz.addEventListener('dragleave', (e) => { if (!dz.contains(e.relatedTarget)) $('#dropzone').classList.remove('over'); });
+dz.addEventListener('drop', (e) => {
+  e.preventDefault();
+  $('#dropzone').classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) readFile(f, openFileText);
+});
+$('#dropzone').addEventListener('click', () => { if (!I.file) { importTarget = 'inspect'; $('#file-input').click(); } });
+
+document.addEventListener('keydown', (e) => {
+  if (state.tab !== 'build') return;
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'z') {
+    if (typing) return;
+    e.preventDefault();
+    if (e.shiftKey) actions.redo(); else actions.undo();
+    return;
+  }
+  if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); actions.redo(); return; }
+  if (typing) return;
+  if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); actions.duplicateSelection(); return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (B.selected.size) { e.preventDefault(); actions.deleteSelection(); } return; }
+  if (e.key === 'Escape') { actions.select(null); return; }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const steps = B.protocol.steps;
+    if (!steps.length) return;
+    const idx = selectedIndices();
+    const cur = idx.length ? (e.key === 'ArrowLeft' ? idx[0] : idx[idx.length - 1]) : -1;
+    const next = Math.min(steps.length - 1, Math.max(0, cur + (e.key === 'ArrowLeft' ? -1 : 1)));
+    e.preventDefault();
+    actions.select(steps[next].id, { range: e.shiftKey });
+  }
+});
+
+// ---------------- boot ----------------
+
+if (!load()) {
+  B.protocol = EXAMPLES.formation.build(state.cell);
+}
+setTab('build');
+simulateBuild();
