@@ -17,7 +17,10 @@ function base(name, cell, steps, remark = '') {
 // capacity check → storage SOC on the time axis.
 export const FORMATION_DEFAULTS = {
   wettingH: 12,       // rest before the first charge
-  preRate: 0.05,      // C, gentle first charge (SEI)
+  zeroV: true,        // cell starts at 0 V: precharge it before anything else
+  zeroRate: 0.02,     // C, precharge current from 0 V
+  zeroVolt: null,     // V, precharge until; null = 30 % into the cell window (~3.0 V for NMC)
+  preRate: 0.05,      // C, gentle initial charge (SEI)
   prePct: 10,         // % of nominal for the gentle part; 0 = skip
   formRate: 0.1,      // C, formation charge
   formStop: 0.02,     // C, CV stop current
@@ -30,11 +33,20 @@ export const FORMATION_DEFAULTS = {
   storeSocPct: 40,    // SOC to leave the cell at; 0 = end discharged
 };
 
+export const precharge0VTarget = (cell) => +(cell.vMin + 0.3 * (cell.vMax - cell.vMin)).toFixed(2);
+
 export function buildFormation(cell, options = {}) {
   const o = { ...FORMATION_DEFAULTS, ...options };
   const s = [];
-  if (o.wettingH > 0) s.push(makeStep('Rest', { time: o.wettingH * 3600, label: 'Wetting' }));
-  if (o.prePct > 0) s.push(makeStep('CC_Chg', { rate: o.preRate, volt: cell.vMax, cap: o.prePct / 100, label: 'Pre-charge' }));
+  const sf = safetyFor(cell);
+  // From 0 V the cell is far below the lower safety limit: switch lower-voltage
+  // protection off for the steps before it is precharged, or step 1 trips it.
+  const lowOff = o.zeroV ? { safety: { ...sf, vLower: null } } : {};
+  if (o.wettingH > 0) s.push(makeStep('Rest', { time: o.wettingH * 3600, label: 'Wetting', ...lowOff }));
+  if (o.zeroV) {
+    s.push(makeStep('CC_Chg', { rate: o.zeroRate, volt: o.zeroVolt ?? precharge0VTarget(cell), label: 'Precharge (0 V)', ...lowOff }));
+  }
+  if (o.prePct > 0) s.push(makeStep('CC_Chg', { rate: o.preRate, volt: cell.vMax, cap: o.prePct / 100, label: 'Initial charge' }));
   s.push(makeStep('CCCV_Chg', { rate: o.formRate, volt: cell.vMax, stopRate: o.formStop, label: 'Formation charge' }));
   s.push(makeStep('Rest', { time: 1800 }));
   if (o.agingSocPct < 100) {

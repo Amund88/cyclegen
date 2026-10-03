@@ -118,8 +118,10 @@ describe('lint: checks on the simulated run', () => {
 describe('examples', () => {
   for (const key of ['formation', 'cycleLife', 'rate']) {
     it(`${key} is clean`, () => {
-      const p = EXAMPLES[key].build(cell);
-      const issues = check(p).filter((i) => i.severity !== 'info');
+      // formation starts from a fresh cell at 0 V
+      const c = key === 'formation' ? { ...cell, startEmpty: true } : cell;
+      const p = EXAMPLES[key].build(c);
+      const issues = lint(p, c, simulate(p, c)).filter((i) => i.severity !== 'info');
       expect(issues).toEqual([]);
     });
   }

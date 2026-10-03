@@ -341,7 +341,14 @@ export function fileToProtocol(file, capacityAh, name = '') {
   // Loop steps don't run current, so their (often empty) Protect is ignored.
   // The global window is the first working step's, so steps added later are protected.
   const live = fsteps.filter((f) => f.type !== 'End' && f.type !== 'Cycle');
-  const first = live[0]?.protect ?? {};
+  // The protocol window is the most common one (first wins a tie); steps that
+  // differ (e.g. lower protection off while precharging from 0 V) keep their own.
+  let first = live[0]?.protect ?? {};
+  let best = 0;
+  for (const f of live) {
+    const n = live.filter((x) => sameSafety(x.protect, f.protect)).length;
+    if (n > best) { best = n; first = f.protect; }
+  }
   const uniform = live.every((f) => sameSafety(f.protect, first));
   const toSafety = (p) => ({
     vUpper: p.vUpper ?? null,
@@ -349,7 +356,11 @@ export function fileToProtocol(file, capacityAh, name = '') {
     cUpper: p.aUpper != null ? p.aUpper / capacityAh : null,
   });
   const safety = toSafety(first);
-  if (!uniform) fsteps.forEach((f, i) => { if (f.type !== 'End' && f.type !== 'Cycle') steps[i].safety = toSafety(f.protect); });
+  if (!uniform) {
+    fsteps.forEach((f, i) => {
+      if (f.type !== 'End' && f.type !== 'Cycle' && !sameSafety(f.protect, first)) steps[i].safety = toSafety(f.protect);
+    });
+  }
 
   const rec = live[0]?.record ?? {};
   return {

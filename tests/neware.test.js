@@ -121,8 +121,9 @@ describe('neware reader', () => {
       safety: { vUpper: 4.25, vLower: 2.4 },
     }, cell).replace('<Upper Is_Select="1" Value="42500" />', '<Upper Is_Select="1" Value="43000" />');
     const p = fileToProtocol(readNeware(xml), cell.capacityAh);
-    expect(p.steps[0].safety.vUpper).toBeCloseTo(4.3, 6);
-    expect(p.steps[1].safety.vUpper).toBeCloseTo(4.25, 6);
+    const eff = (s) => s.safety ?? p.safety;
+    expect(eff(p.steps[0]).vUpper).toBeCloseTo(4.3, 6);
+    expect(eff(p.steps[1]).vUpper).toBeCloseTo(4.25, 6);
   });
 
   it('rejects files that are not Neware step files', () => {

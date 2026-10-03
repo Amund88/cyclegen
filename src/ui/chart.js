@@ -130,7 +130,7 @@ export class TimeChart {
     if (!all && this.data.focusStep != null) refs.push(steps[this.data.focusStep]?.volt);
     for (const r of refs) if (Number.isFinite(r)) { vLo = Math.min(vLo, r); vHi = Math.max(vHi, r); }
     // A runaway trace shouldn't squash the useful range.
-    vLo = Math.max(vLo, cell.vMin - 1);
+    vLo = Math.max(vLo, Math.min(cell.vMin - 1, 0)); // down to 0 V (fresh cell), not into reversal
     vHi = Math.min(vHi, cell.vMax + 0.6);
     const pad = Math.max((vHi - vLo) * 0.08, 0.02);
     const cLim = Math.max(cMax * 1.15, 0.05);

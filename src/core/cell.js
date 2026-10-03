@@ -48,6 +48,7 @@ export function defaultCell(chemistry = 'NMC') {
     maxChargeC: 1,
     maxDischargeC: 2,
     initialSoc: 0.3,
+    startEmpty: false, // fresh, unformed cell at 0 V (overrides initialSoc)
     r0: 0.03,   // V per C, instantaneous
     r1: 0.02,   // V per C, polarisation
     tau: 120,   // s, polarisation time constant
@@ -57,12 +58,20 @@ export function defaultCell(chemistry = 'NMC') {
 // Overcharge/overdischarge beyond the table is extrapolated steeply so an
 // unreachable cutoff shows up as a runaway rather than an infinite step.
 const OVER_SLOPE = 3;    // V per unit SOC above 100 %
-const UNDER_SLOPE = 10;  // V per unit SOC below 0 %
+const UNDER_SLOPE = 10;  // V per unit SOC below 0 V (cell reversal)
+
+// A fresh cell sits at ~0 V. Getting it from 0 V up to vMin takes only a
+// little charge (first SEI growth), modelled as this much of nominal capacity.
+export const FRESH_SOC = -0.02;
+export const startSoc = (cell) => (cell.startEmpty ? FRESH_SOC : cell.initialSoc);
 
 export function ocv(cell, soc) {
   const table = CHEMISTRIES[cell.chemistry]?.ocv ?? CHEMISTRIES.NMC.ocv;
   if (soc >= 1) return cell.vMax + (soc - 1) * OVER_SLOPE;
-  if (soc <= 0) return cell.vMin + soc * UNDER_SLOPE;
+  if (soc <= 0) {
+    if (soc >= FRESH_SOC) return cell.vMin * (1 - soc / FRESH_SOC); // 0 V at FRESH_SOC → vMin at 0
+    return (soc - FRESH_SOC) * UNDER_SLOPE;
+  }
   let lo = 0;
   let hi = table.length - 1;
   while (hi - lo > 1) {

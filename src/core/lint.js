@@ -148,6 +148,16 @@ export function lint(protocol, cell, sim) {
     }
   }
 
+  // Make per-step protection visible: it is easy to miss and it ends up in the file.
+  const g = protocol.safety ?? {};
+  const fmtLim = (v) => (Number.isFinite(v) ? fmtVolt(v) : 'off');
+  steps.forEach((st, i) => {
+    if (!st.safety || st.type === 'Cycle' || st.type === 'Pause') return;
+    const w = st.safety;
+    if (w.vUpper === g.vUpper && w.vLower === g.vLower && w.cUpper === g.cUpper) return;
+    add('info', 'step-safety', `${label(i)}: own safety limits — lower ${fmtLim(w.vLower)}, upper ${fmtLim(w.vUpper)} (protocol: ${fmtLim(g.vLower)} / ${fmtLim(g.vUpper)}).`, { stepIndex: i });
+  });
+
   const ascii = /^[\x20-\x7e]*$/;
   if (!ascii.test(protocol.name ?? '') || !ascii.test(protocol.remark ?? '')) {
     add('warn', 'non-ascii', 'Name or remark contains non-ASCII characters; the file is declared GB2312 and BTS may garble them.');

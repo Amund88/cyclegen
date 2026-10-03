@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { buildFormation } from '../src/core/examples.js';
+import { buildFormation, precharge0VTarget } from '../src/core/examples.js';
+import { ocv, FRESH_SOC } from '../src/core/cell.js';
 import { simulate } from '../src/core/simulate.js';
 import { lint } from '../src/core/lint.js';
 import { defaultCell } from '../src/core/cell.js';
 import { emptyProtocol, makeStep, splitAtPauses } from '../src/core/protocol.js';
 import { exportFiles, writeNeware, readNeware, fileToProtocol } from '../src/neware/format.js';
 
-const cell = { ...defaultCell('NMC'), initialSoc: 0 };
+const cell = { ...defaultCell('NMC'), startEmpty: true };
 const byLabel = (p, sim, label) => {
   const i = p.steps.findIndex((s) => s.label === label);
   return sim.execs.filter((e) => e.stepIndex === i);
@@ -72,5 +73,42 @@ describe('pause checks', () => {
     const sim = simulate(p, cell);
     expect(sim.stopped).toBe('end');
     expect(sim.execs[0].t1 - sim.execs[0].t0).toBeCloseTo(7200, 6);
+  });
+});
+
+describe('precharge from 0 V', () => {
+  it('a fresh cell starts at 0 V and reaches vMin after ~2 % of capacity', () => {
+    expect(ocv(cell, FRESH_SOC)).toBeCloseTo(0, 9);
+    expect(ocv(cell, 0)).toBeCloseTo(cell.vMin, 9);
+  });
+
+  it('wetting at 0 V does not trip the lower limit; precharge ends at its target voltage', () => {
+    const p = buildFormation(cell);
+    const sim = simulate(p, cell);
+    expect(sim.stopped).toBe('end');
+    expect(sim.v[0]).toBeCloseTo(0, 6);
+    const pre = byLabel(p, sim, 'Precharge (0 V)')[0];
+    expect(pre.reason).toBe('voltage');
+    expect(pre.vEnd).toBeCloseTo(precharge0VTarget(cell), 3);
+    // C/50 over ~3 % of capacity: between 1 and 3 hours
+    expect((pre.t1 - pre.t0) / 3600).toBeGreaterThan(1);
+    expect((pre.t1 - pre.t0) / 3600).toBeLessThan(3);
+  });
+
+  it('lower protection is off only for wetting and precharge, in the model and in the file', () => {
+    const p = buildFormation(cell);
+    const off = p.steps.filter((s) => s.safety && s.safety.vLower == null).map((s) => s.label);
+    expect(off).toEqual(['Wetting', 'Precharge (0 V)']);
+    const back = fileToProtocol(readNeware(exportFiles(p, cell)[0].xml), cell.capacityAh);
+    expect(back.safety.vLower).toBeCloseTo(p.safety.vLower, 6);
+    expect(back.steps.filter((s) => s.safety).length).toBe(2);
+    expect(back.steps[0].safety.vLower).toBeNull();
+    const notes = lint(p, cell, simulate(p, cell)).filter((i) => i.code === 'step-safety');
+    expect(notes.map((i) => i.stepIndex)).toEqual([0, 1]);
+  });
+
+  it('without the 0 V option there is no precharge and no per-step limits', () => {
+    const p = buildFormation({ ...cell, startEmpty: false, initialSoc: 0 }, { zeroV: false });
+    expect(p.steps.some((s) => s.label === 'Precharge (0 V)' || s.safety)).toBe(false);
   });
 });

@@ -11,7 +11,7 @@
 // walking away over a loop, ...) is visible on a time axis before it hits a
 // real channel.
 
-import { ocv, ocvSlope } from './cell.js';
+import { ocv, ocvSlope, startSoc } from './cell.js';
 import { indexOfId, isCharge, usesCV } from './protocol.js';
 
 export const SIM_LIMITS = {
@@ -34,7 +34,7 @@ export function simulate(protocol, cell, options = {}) {
   const execs = [];
   const events = [];
   const passes = new Array(steps.length).fill(0);
-  const st = { t: 0, soc: cell.initialSoc, vrc: 0 };
+  const st = { t: 0, soc: startSoc(cell), vrc: 0 };
   let throughput = 0; // in units of nominal capacity
   let stopped = 'end';
 

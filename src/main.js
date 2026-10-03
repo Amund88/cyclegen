@@ -5,13 +5,13 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './style.css';
 
-import { defaultCell, CHEMISTRIES } from './core/cell.js';
+import { defaultCell, CHEMISTRIES, FRESH_SOC } from './core/cell.js';
 import {
   emptyProtocol, defaultStep, makeStep, indexOfId, cloneProtocol, duplicateSteps, STEP_FIELDS, STEP_TYPES,
 } from './core/protocol.js';
 import { lint, summarize } from './core/lint.js';
 import { simulate } from './core/simulate.js';
-import { EXAMPLES, FORMATION_DEFAULTS } from './core/examples.js';
+import { EXAMPLES, FORMATION_DEFAULTS, precharge0VTarget } from './core/examples.js';
 import { fmtDuration, fmtRate, escapeHtml as esc, parseDuration } from './core/format.js';
 import { writeNeware, readNeware, fileToProtocol, exportFiles } from './neware/format.js';
 import { createRunner } from './runner.js';
@@ -30,7 +30,7 @@ const state = {
   options: { ignoreSafety: false },
   showModel: false,
   showFormation: false,
-  formation: { ...FORMATION_DEFAULTS, fresh: true },
+  formation: { ...FORMATION_DEFAULTS },
   build: {
     protocol: emptyProtocol(), selected: new Set(), anchor: null, sim: null, issues: [],
     undo: [], redo: [], lintedFor: null, detailPass: 1,
@@ -103,7 +103,8 @@ $('#app').innerHTML = `
     <label class="fld"><span>Capacity</span><input class="box" id="c-capacityAh" data-cell="capacityAh"><i>Ah</i></label>
     <span class="fld"><span>Window</span><input class="box" id="c-vMin" data-cell="vMin" aria-label="Min voltage"><i>–</i><input class="box" id="c-vMax" data-cell="vMax" aria-label="Max voltage"><i>V</i></span>
     <span class="fld"><span>Safety</span><input class="box" id="s-vLower" data-safety="vLower" placeholder="off" aria-label="Safety lower"><i>/</i><input class="box" id="s-vUpper" data-safety="vUpper" placeholder="off" aria-label="Safety upper"><i>V</i><input class="box" id="s-cUpper" data-safety="cUpper" placeholder="off" aria-label="Safety max current"><i>C</i><span class="faint small" id="safety-note"></span></span>
-    <label class="fld"><span>Start SOC</span><input class="box" id="c-initialSoc" data-cell="initialSoc" data-scale="100"><i>%</i></label>
+    <span class="fld"><span>Start</span><input class="box" id="c-initialSoc" data-cell="initialSoc" data-scale="100" aria-label="Start SOC"><i>% SOC</i>
+      <label class="check"><input type="checkbox" id="c-startEmpty"> 0 V (fresh cell)</label></span>
     <button class="link" id="btn-model">Model ▾</button>
   </div>
   <div class="cellrow more" id="morerow" hidden>
@@ -469,6 +470,8 @@ function renderCellRow() {
   set('#c-vMin', c.vMin.toFixed(2));
   set('#c-vMax', c.vMax.toFixed(2));
   set('#c-initialSoc', +(c.initialSoc * 100).toFixed(1));
+  $('#c-initialSoc').disabled = !!c.startEmpty;
+  $('#c-startEmpty').checked = !!c.startEmpty;
   set('#c-maxChargeC', +c.maxChargeC.toFixed(3));
   set('#c-maxDischargeC', +c.maxDischargeC.toFixed(3));
   set('#c-r0', +(c.r0 * 1000).toFixed(2));
@@ -491,6 +494,13 @@ function renderCellRow() {
   set('#r-volt', Number.isFinite(B.protocol.record?.volt) ? String(B.protocol.record.volt) : '');
 }
 
+function socRangeText(sum) {
+  const [lo, hi] = sum.socRange;
+  // Below 0 % only happens for a fresh cell at 0 V (or a real over-discharge, which gets its own note).
+  const from = state.cell.startEmpty && lo >= FRESH_SOC - 1e-6 ? 'from 0 V' : `SOC ${Math.round(lo * 100)}`;
+  return `${from} – ${Math.round(hi * 100)} %`;
+}
+
 function renderView(v) {
   const S = viewState(v);
   const p = S.protocol;
@@ -504,7 +514,7 @@ function renderView(v) {
     ? `<input class="name" id="proto-name" value="${esc(p.name)}" data-orig="${esc(p.name)}" aria-label="Protocol name" spellcheck="false" style="width:${Math.min(40, Math.max(8, p.name.length + 2))}ch">`
     : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
   const sumHtml = sum
-    ? `<span class="muted">${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">SOC ${Math.round(sum.socRange[0] * 100)}–${Math.round(sum.socRange[1] * 100)} %</span><span class="sep">·</span>`
+    ? `<span class="muted">${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
     : (p.steps.length ? '<span class="muted">simulating…</span><span class="sep">·</span>' : '');
   $(`#status-${v}`).innerHTML = `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
     <span class="grow"></span>
@@ -588,7 +598,7 @@ function renderDetail(v, selIdx) {
 // ---------------- formation template ----------------
 
 const FP_FIELDS = [
-  ['wettingH', 'num'], ['preRate', 'rate'], ['prePct', 'num'], ['formRate', 'rate'], ['formStop', 'rate'],
+  ['wettingH', 'num'], ['zeroRate', 'rate'], ['zeroVolt', 'num'], ['preRate', 'rate'], ['prePct', 'num'], ['formRate', 'rate'], ['formStop', 'rate'],
   ['agingD', 'num'], ['agingSocPct', 'num'], ['degasH', 'num'], ['checkCycles', 'int'], ['checkRate', 'rate'], ['storeSocPct', 'num'],
 ];
 
@@ -599,27 +609,28 @@ function renderFormPanel() {
   const f = state.formation;
   const box = (k, w = 52) => {
     const kind = FP_FIELDS.find(([key]) => key === k)[1];
-    const val = kind === 'rate' ? fmtRate(f[k]) : String(f[k]);
+    const raw = k === 'zeroVolt' && f[k] == null ? precharge0VTarget(state.cell) : f[k];
+    const val = kind === 'rate' ? fmtRate(raw) : String(raw);
     return `<input class="box" id="fp-${k}" value="${esc(val)}" style="width:${w}px">`;
   };
   el.innerHTML = `
     <div class="fp-title"><b>Formation</b><span class="faint">Creates a new protocol; the current one can be restored with Undo.</span></div>
     <div class="fp-grid">
       <span>Wetting rest</span><span>${box('wettingH')} <i>h</i></span>
-      <span>Pre-charge</span><span>${box('preRate')} <i>for the first</i> ${box('prePct')} <i>% of capacity (0 = skip)</i></span>
+      <span>Precharge</span><span><label class="check"><input type="checkbox" id="fp-zeroV"${f.zeroV ? ' checked' : ''}> from 0 V at</label> ${box('zeroRate')} <i>until</i> ${box('zeroVolt')} <i>V — lower voltage protection off until then</i></span>
+      <span>Initial charge</span><span>${box('preRate')} <i>for the first</i> ${box('prePct')} <i>% of capacity (0 = skip)</i></span>
       <span>Formation charge</span><span>${box('formRate')} <i>to ${state.cell.vMax.toFixed(2)} V, CV until</i> ${box('formStop')}</span>
       <span>Aging</span><span>${box('agingD')} <i>days at</i> ${box('agingSocPct')} <i>% SOC</i></span>
       <span>Degassing</span><span><label class="check"><input type="checkbox" id="fp-degas"${f.degas ? ' checked' : ''}> after aging, off the tester for</label> ${box('degasH')} <i>h — export splits into two files</i></span>
       <span>Capacity check</span><span>${box('checkCycles')} <i>cycles at</i> ${box('checkRate')}</span>
       <span>Leave cell at</span><span>${box('storeSocPct')} <i>% SOC</i></span>
-      <span>Start</span><span><label class="check"><input type="checkbox" id="fp-fresh"${f.fresh ? ' checked' : ''}> fresh cell — set Start SOC to 0 %</label></span>
     </div>
     <div class="fp-actions"><button class="btn primary" id="fp-create">Create formation</button><button class="btn" id="fp-cancel">Cancel</button>
       <span class="faint small">Aging temperature is set on the chamber; it is not part of the Neware file.</span></div>`;
 }
 
 function readFormPanel() {
-  const out = { degas: $('#fp-degas').checked, fresh: $('#fp-fresh').checked };
+  const out = { degas: $('#fp-degas').checked, zeroV: $('#fp-zeroV').checked };
   for (const [k, kind] of FP_FIELDS) {
     const t = $(`#fp-${k}`).value.trim();
     const v = kind === 'rate' ? parseRate(t, state.cell.capacityAh) : Number(t);
@@ -628,6 +639,12 @@ function readFormPanel() {
     if (t === '' || bad || pct) { $(`#fp-${k}`).focus(); return { error: `Check “${$(`#fp-${k}`).closest('.fp-grid > span')?.previousElementSibling?.textContent ?? k}”.` }; }
     out[k] = v;
   }
+  if (out.zeroV && !(out.zeroVolt > 0 && out.zeroVolt < state.cell.vMax)) {
+    $('#fp-zeroVolt').focus();
+    return { error: `Precharge voltage must be between 0 and ${state.cell.vMax} V.` };
+  }
+  // Keep "auto" (30 % into the window) so it follows a later chemistry change.
+  if (Math.abs(out.zeroVolt - precharge0VTarget(state.cell)) < 1e-9) out.zeroVolt = null;
   return { options: out };
 }
 
@@ -729,6 +746,7 @@ document.querySelectorAll('[data-record]').forEach((inp) => inp.addEventListener
   if (t !== '' && !(v > 0)) { toast('Enter a positive number, or leave empty for off.', 'error'); rerender(); return; }
   commit((p) => { p.record = { ...p.record, [inp.dataset.record]: t === '' ? null : v }; });
 }));
+$('#c-startEmpty').addEventListener('change', (e) => updateCell({ startEmpty: e.target.checked }));
 $('#btn-model').addEventListener('click', () => { state.showModel = !state.showModel; render(); });
 document.querySelectorAll('.cellrow input').forEach((inp) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); }));
 
@@ -903,7 +921,8 @@ $('#formpanel').addEventListener('click', (e) => {
   if (r.error) { toast(r.error, 'error'); return; }
   state.formation = r.options;
   state.showFormation = false;
-  if (r.options.fresh && state.cell.initialSoc !== 0) state.cell = { ...state.cell, initialSoc: 0 };
+  // Precharging from 0 V only makes sense for a cell that starts there.
+  state.cell = { ...state.cell, startEmpty: !!r.options.zeroV };
   const p = EXAMPLES.formation.build(state.cell, r.options);
   commit((cur) => replaceWith(cur, p));
   selectIds([]);
