@@ -10,6 +10,7 @@
 
 import { XMLParser } from 'fast-xml-parser';
 import { STEP_TYPES, CODE_TO_TYPE, makeStep, splitAtPauses } from '../core/protocol.js';
+import { toAscii } from '../core/format.js';
 
 export const UNITS = { volt: 1e4, curr: 1e6, time: 1e3, cap: 3.6e9 };
 const raw = (kind, value) => Math.round(value * UNITS[kind]);
@@ -60,7 +61,11 @@ function stepXml(id, code, { limit = {}, other = {}, record = {}, protect = {}, 
   return L.join(EOL);
 }
 
-const xmlAttr = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// The file is declared GB2312 but saved as UTF-8: write ASCII only (see toAscii);
+// what toAscii can't spell becomes an XML character reference.
+const xmlAttr = (s) => toAscii(s)
+  .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  .replace(/[^\x00-\x7e]/gu, (c) => `&#${c.codePointAt(0)};`);
 
 // protocol (C-rates) + cell capacity -> XML string
 export function writeNeware(protocol, cell) {
@@ -139,7 +144,7 @@ export function writeNeware(protocol, cell) {
 // One file per part of the protocol (split at off-tester pauses such as
 // degassing). Returns [{ name, xml }]; a protocol without pauses is one file.
 export function exportFiles(protocol, cell) {
-  const base = (protocol.name || 'protocol').replace(/[^\w.-]+/g, '_');
+  const base = toAscii(protocol.name || 'protocol').replace(/[^\w.-]+/g, '_');
   const parts = splitAtPauses(protocol);
   if (parts.length <= 1 || protocol.exportMode !== 'split') {
     // One file: each pause is an End step; say in the remark where to restart.
@@ -164,6 +169,7 @@ const parser = new XMLParser({
   attributeNamePrefix: '@_',
   parseAttributeValue: false,
   parseTagValue: false,
+  htmlEntities: true, // decode &#nnnn; character references in Remark/Creator
 });
 
 const selected = (node) => {

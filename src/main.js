@@ -278,14 +278,17 @@ const actions = {
     if (!B.selected.size) return;
     const idx = selectedIndices();
     commit((p) => {
-      // A loop whose start is deleted moves to the next surviving step in its block.
+      // A loop whose start is deleted moves to the next surviving step in its block;
+      // a loop whose whole block is deleted goes too (inner loops come first, so an
+      // outer loop sees them already removed).
+      const gone = new Set(B.selected);
       p.steps.forEach((s, ci) => {
-        if (s.type !== 'Cycle' || !B.selected.has(s.target) || B.selected.has(s.id)) return;
+        if (s.type !== 'Cycle' || !gone.has(s.target) || gone.has(s.id)) return;
         const from = indexOfId(p.steps, s.target);
-        const next = p.steps.slice(from, ci).find((x) => !B.selected.has(x.id));
-        s.target = next?.id ?? null;
+        const next = p.steps.slice(from, ci).find((x) => !gone.has(x.id));
+        if (next) s.target = next.id; else gone.add(s.id);
       });
-      p.steps = p.steps.filter((x) => !B.selected.has(x.id));
+      p.steps = p.steps.filter((x) => !gone.has(x.id));
     });
     const next = B.protocol.steps[Math.min(idx[0], B.protocol.steps.length - 1)];
     selectIds(next ? [next.id] : []);
@@ -435,7 +438,8 @@ async function simulateInspect() {
     const sim = await runInspect(cloneProtocol(I.protocol), cell, { ...state.options });
     if (gen !== inspectGen) return;
     I.sim = sim;
-    I.issues = lint(I.protocol, cell, sim);
+    // how a name would be written on export doesn't matter for a file being read
+    I.issues = lint(I.protocol, cell, sim).filter((x) => x.code !== 'non-ascii');
   } catch (err) {
     if (gen !== inspectGen) return;
     I.issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
@@ -561,7 +565,7 @@ function renderView(v) {
   // after an edit the last result is for the previous protocol until the new one arrives
   const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), state.options);
   const sumHtml = sum && !stale
-    ? `<span class="muted">${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
+    ? `<span class="muted"${S.sim.stopped === 'budget' ? ' title="Too long to simulate completely: this is how far the simulation got."' : ''}>${S.sim.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
     : (p.steps.length ? '<span class="muted">simulating…</span><span class="sep">·</span>' : '');
   $(`#status-${v}`).innerHTML = `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
     <span class="grow"></span>
@@ -784,8 +788,12 @@ function pickIssue(v, iss) {
 function readFile(file, then) {
   const reader = new FileReader();
   reader.onload = () => {
+    // BTS writes GB2312; other tools (and this one, before it wrote ASCII only) write UTF-8
+    // under the same declaration. Valid UTF-8 is almost never GB2312 text, so try it first.
     let text;
-    try { text = new TextDecoder('gb18030').decode(reader.result); } catch { text = new TextDecoder().decode(reader.result); }
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(reader.result); } catch {
+      try { text = new TextDecoder('gb18030').decode(reader.result); } catch { text = new TextDecoder().decode(reader.result); }
+    }
     then(text, file.name);
   };
   reader.readAsArrayBuffer(file);
@@ -1013,10 +1021,11 @@ $('#btn-export').addEventListener('click', () => {
   const files = exportFiles(p, state.cell);
   files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
   const labelNote = p.steps.some((x) => x.label) ? ' Step labels are not part of the Neware file.' : '';
-  const stop = p.steps.findIndex((x, i) => x.type === 'Pause' && i < p.steps.length - 1);
+  const stops = p.steps.map((x, i) => (x.type === 'Pause' && i < p.steps.length - 1 ? i + 1 : 0)).filter(Boolean);
+  const stopNote = stops.length ? ` It stops at step${stops.length > 1 ? 's' : ''} ${stops.length > 1 ? `${stops.slice(0, -1).join(', ')} and ${stops[stops.length - 1]}` : stops[0]}; restart it each time from the step after.` : '';
   toast((files.length > 1
     ? `Exported ${files.length} files: ${files.map((f) => f.name).join(', ')} — run them in order.`
-    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.${stop >= 0 ? ` It stops at step ${stop + 1}; restart it from step ${stop + 2}.` : ''}`) + labelNote);
+    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.${stopNote}`) + labelNote);
 });
 $('#view-build').addEventListener('input', (e) => {
   if (e.target.id === 'wrap-count') { B.wrapCount = e.target.value; e.target.dataset.orig = e.target.value; }

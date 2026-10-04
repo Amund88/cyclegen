@@ -67,3 +67,16 @@ export function escapeHtml(s) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[ch]));
 }
+
+// Text for a Neware file, which is declared GB2312 but saved by the browser as UTF-8,
+// so it must be plain ASCII: Latin letters lose their accents (ø -> o, æ -> ae) and anything
+// else is left for the writer to turn into an XML character reference.
+const LATIN = {
+  ø: 'o', Ø: 'O', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ß: 'ss', đ: 'd', Đ: 'D', ł: 'l', Ł: 'L', þ: 'th', Þ: 'Th', ð: 'd', Ð: 'D',
+  '–': '-', '—': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '×': 'x', '·': '-', '…': '...', 'µ': 'u', '°': 'deg', '±': '+/-', '\u00a0': ' ',
+};
+export function toAscii(s) {
+  return String(s ?? '')
+    .replace(/[\u00c0-\u024f]/g, (c) => LATIN[c] ?? c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+    .replace(/[^\x00-\x7e]/g, (c) => LATIN[c] ?? c);
+}

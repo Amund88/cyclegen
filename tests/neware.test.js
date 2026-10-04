@@ -64,6 +64,13 @@ describe('neware writer', () => {
     expect(xml).toContain(`<Pulse_StepArg Value="${'0'.repeat(1024)}" />`);
   });
 
+  it('writes ASCII only: accents dropped, other scripts as character references that read back', () => {
+    const p = { ...emptyProtocol(), name: 'Før test', remark: 'Formasjon før aldring – 化成 & <ok>', steps: [makeStep('Rest', { time: 60 })] };
+    const xml = writeNeware(p, cell);
+    expect(/^[\x00-\x7e]*$/.test(xml)).toBe(true);
+    expect(readNeware(xml).meta.remark).toBe('Formasjon for aldring - 化成 & <ok>');
+  });
+
   it('writes the safety window into every working step', () => {
     for (const n of [1, 2, 3, 4]) {
       const block = xml.split(`<Step${n} `)[1].split(`</Step${n}>`)[0];

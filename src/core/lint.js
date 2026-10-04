@@ -3,11 +3,13 @@
 // Every issue: { severity: 'error'|'warn'|'info', code, message, stepIndex?, t? }
 
 import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans } from './protocol.js';
-import { fmtDuration, fmtRate, fmtVolt } from './format.js';
+import { fmtDuration, fmtRate, fmtVolt, toAscii } from './format.js';
 
 const V_TOL = 0.005;
 const SAFETY_MARGIN = 0.03;
 const IMMEDIATE_S = 1;
+
+const recTime = (s) => (s < 1 ? `${+(s * 1e3).toFixed(3)} ms` : fmtDuration(s, { precise: true }));
 
 export function lint(protocol, cell, sim) {
   const issues = [];
@@ -95,13 +97,16 @@ export function lint(protocol, cell, sim) {
       }
     }
   }
-  // Pauses (off tester, e.g. degassing): the export splits into files there.
+  // Pauses (off tester, e.g. degassing): the test stops there (End step, or a file split).
   const pauses = steps.map((s, i) => (s.type === 'Pause' ? i : -1)).filter((i) => i >= 0);
   pauses.forEach((pi, k) => {
     const what = steps[pi].label || 'the pause';
     for (const sp of spans) {
       if (sp.valid && sp.start <= pi && pi < sp.cycleIndex) {
-        add('error', 'pause-in-loop', `${label(pi)}: ${what} is inside the loop at step ${sp.cycleIndex + 1}. The export splits into separate files here, and a loop can't run across files.`, { stepIndex: pi });
+        const why = protocol.exportMode === 'split'
+          ? 'The export splits into separate files here, and a loop can\'t run across files.'
+          : 'It is written as an End step, so the test stops there; restarting from the next step loses the loop\'s count.';
+        add('error', 'pause-in-loop', `${label(pi)}: ${what} is inside the loop at step ${sp.cycleIndex + 1}. ${why} Move it out of the loop.`, { stepIndex: pi });
       }
     }
     const next = steps.findIndex((s, j) => j > pi && s.type !== 'Pause');
@@ -169,9 +174,21 @@ export function lint(protocol, cell, sim) {
     add('info', 'step-safety', `${label(i)}: own safety limits — lower ${fmtLim(w.vLower)}, upper ${fmtLim(w.vUpper)} (protocol: ${fmtLim(g.vLower)} / ${fmtLim(g.vUpper)}).`, { stepIndex: i });
   });
 
+  // Record conditions: the file holds whole ms and whole 0.1 mV.
+  const rec = protocol.record ?? {};
+  if (rec.time > 0 && Math.round(rec.time * 1e3) < 1) add('error', 'record-zero', `Record time ${recTime(rec.time)} is below 1 ms and is written as 0 — no time-based recording.`);
+  if (rec.volt > 0 && Math.round(rec.volt * 1e4) < 1) add('error', 'record-zero', `Record voltage step ${rec.volt} V is below the file's 0.1 mV resolution and is written as 0 — no voltage-based recording.`);
+  if (rec.time > 600) add('info', 'record-sparse', `Recording only every ${recTime(rec.time)}${rec.volt > 0 ? ' (or on voltage change)' : ''}: shorter steps get few or no points.`);
+
+  // The file is written as ASCII (see toAscii): accents are dropped, other scripts become
+  // XML character references, which BTS may or may not show.
   const ascii = /^[\x20-\x7e]*$/;
-  if (!ascii.test(protocol.name ?? '') || !ascii.test(protocol.remark ?? '')) {
-    add('warn', 'non-ascii', 'Name or remark contains non-ASCII characters; the file is declared GB2312 and BTS may garble them.');
+  const texts = [protocol.name ?? '', protocol.remark ?? ''];
+  const changed = texts.find((x) => !ascii.test(x));
+  if (changed) {
+    const out = toAscii(changed);
+    if (ascii.test(out)) add('info', 'non-ascii', `Name and remark are written without accents (“${changed}” → “${out}”).`);
+    else add('warn', 'non-ascii', 'Name or remark has characters outside the Latin alphabet; they are written as XML character references (&#…;) — check that BTS shows them.');
   }
 
   if (sim) lintRun(protocol, cell, sim, add, label);
@@ -276,7 +293,7 @@ function lintRun(protocol, cell, sim, add, label) {
   const rec = protocol.record ?? {};
   if (rec.time > 0 && sim.duration > 0) {
     const points = sim.duration / rec.time;
-    if (points > 5e6) add('warn', 'record-dense', `Recording every ${fmtDuration(rec.time)} over ${fmtDuration(sim.duration)} gives ~${(points / 1e6).toFixed(0)}M points per channel.`);
+    if (points > 5e6) add('warn', 'record-dense', `Recording every ${recTime(rec.time)} over ${fmtDuration(sim.duration)} gives ~${(points / 1e6).toFixed(0)}M points per channel.`);
   }
 }
 

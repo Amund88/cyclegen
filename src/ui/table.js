@@ -54,6 +54,9 @@ function reasonsText(list) {
   return [...counts].map(([r, n]) => `<span class="${unsafe(r) ? 'bad' : ''}">${esc(reasonText(r))}${counts.size > 1 ? ` ×${n}` : ''}</span>`).join(', ');
 }
 
+// title attribute with the plain text of a cell, for when the column cuts it off
+const tip = (html) => (html ? ` title="${esc(html.replace(/<[^>]+>/g, ''))}"` : '');
+
 // Strip "Step 3 (CC charge): " — the note already sits under that step.
 const noteText = (msg) => {
   const m = msg.replace(/^Step \d+ \([^)]*\): /, '');
@@ -132,7 +135,7 @@ export function renderTable(el, ctx) {
     <col style="width:22px"><col style="width:${gutW}px"><col style="width:28px">
     <col style="width:186px">${showLabel ? '<col style="width:132px">' : ''}<col style="width:138px"><col style="width:126px"><col style="width:136px">
     <col style="width:96px"><col style="width:84px">
-    <col style="width:48px"><col style="width:124px"><col style="min-width:130px">${editable ? '<col style="width:92px">' : ''}
+    <col style="width:62px"><col style="width:136px"><col style="min-width:130px">${editable ? '<col style="width:92px">' : ''}
   </colgroup><thead>
     <tr><th colspan="${9 + (showLabel ? 1 : 0)}" class="blank"></th><th colspan="3" class="grp">Simulated</th>${editable ? '<th class="blank"></th>' : ''}</tr>
     <tr><th></th><th></th><th class="r">#</th><th>Step</th>${showLabel ? '<th>Label</th>' : ''}<th>Current (C)</th><th>Voltage (V)</th><th>Stop current (C)</th>
@@ -193,8 +196,8 @@ export function renderTable(el, ctx) {
         <td class="num">${valueCell(s, i, 'time', use.time)}${sub(raw(i, ['Time']))}</td>
         <td class="num">${valueCell(s, i, 'cap', use.cap)}${sub(raw(i, ['Cap']))}</td>
         <td class="sim first num">${sim ? runs[i].length : '…'}</td>
-        <td class="sim num">${sim ? durText(runs[i]) : '…'}</td>
-        <td class="sim">${sim ? reasonsText(runs[i]) : '…'}</td>${actions}</tr>`;
+        <td class="sim num"${tip(sim && durText(runs[i]))}>${sim ? durText(runs[i]) : '…'}</td>
+        <td class="sim"${tip(sim && reasonsText(runs[i]))}>${sim ? reasonsText(runs[i]) : '…'}</td>${actions}</tr>`;
     }
     for (const [iss, k] of mine) html += lintRow(iss, k, i);
   });
