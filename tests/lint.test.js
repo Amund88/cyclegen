@@ -126,10 +126,14 @@ describe('examples', () => {
     });
   }
 
-  it('pulse protocol: the first charge pulse at 100 % SOC is caught', () => {
-    const issues = check(EXAMPLES.pulse.build(cell));
-    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
-    expect(issues.find((i) => i.code === 'immediate')?.stepIndex).toBe(4);
+  it('pulse protocol is clean; a charge pulse at 100 % SOC is caught', () => {
+    expect(check(EXAMPLES.pulse.build(cell)).filter((i) => i.severity !== 'info')).toEqual([]);
+    const p = proto([
+      makeStep('CCCV_Chg', { rate: 0.5, volt: cell.vMax, stopRate: 0.05 }), makeStep('Rest', { time: 3600 }),
+      makeStep('CC_DChg', { rate: 1, volt: cell.vMin, time: 10 }), makeStep('Rest', { time: 40 }),
+      makeStep('CC_Chg', { rate: 0.75, volt: cell.vMax, time: 10 }),
+    ]);
+    expect(check(p).find((i) => i.code === 'immediate')?.stepIndex).toBe(4);
   });
 
   it('buggy example shows its bugs', () => {

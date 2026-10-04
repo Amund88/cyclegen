@@ -43,15 +43,44 @@ const state = {
 const B = state.build;
 const I = state.inspect;
 
+// Saved state comes from an older version or a damaged store: keep what is valid.
+function cellProblem(c) {
+  return [
+    [!(c.capacityAh > 0), 'Capacity must be > 0 Ah.'],
+    [!(c.vMin < c.vMax), 'Min voltage must be below max voltage.'],
+    [!(c.tau > 0), 'τ must be > 0 s.'],
+    [!(c.r0 >= 0 && c.r1 >= 0), 'Resistances must be ≥ 0.'],
+    [!(c.maxChargeC >= 0 && c.maxDischargeC >= 0), 'Max rates must be ≥ 0.'],
+    [!(c.initialSoc >= 0 && c.initialSoc <= 1), 'Start SOC must be 0–100 %.'],
+  ].find(([bad]) => bad)?.[1] ?? null;
+}
+function loadCell(raw) {
+  const base = defaultCell(CHEMISTRIES[raw?.chemistry] ? raw.chemistry : 'NMC');
+  const c = { ...base };
+  for (const k of Object.keys(base)) if (typeof raw?.[k] === typeof base[k]) c[k] = raw[k];
+  return cellProblem(c) ? base : c;
+}
+function loadProtocol(raw) {
+  const empty = emptyProtocol();
+  const p = { ...empty, ...raw };
+  if (typeof p.name !== 'string' || !p.name.trim()) p.name = empty.name;
+  if (typeof p.remark !== 'string') p.remark = '';
+  for (const k of ['safety', 'record']) if (!p[k] || typeof p[k] !== 'object') p[k] = empty[k];
+  p.steps = Array.isArray(p.steps)
+    ? p.steps.filter((s) => s && typeof s === 'object' && typeof s.id === 'string' && STEP_TYPES[s.type])
+    : [];
+  return p;
+}
+
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
-    if (saved?.cell) state.cell = { ...defaultCell(saved.cell.chemistry), ...saved.cell };
+    if (saved?.cell) state.cell = loadCell(saved.cell);
     if (saved?.options) state.options = { ...state.options, ...saved.options };
     if (saved?.formation) state.formation = { ...state.formation, ...saved.formation };
     if (saved?.compress) state.compress = true;
-    if (saved?.protocol) {
-      B.protocol = { ...emptyProtocol(), ...saved.protocol };
+    if (saved?.protocol && typeof saved.protocol === 'object') {
+      B.protocol = loadProtocol(saved.protocol);
       // older versions kept "starts at 0 V" on the cell; it belongs to the protocol
       if (state.cell.startEmpty && !B.protocol.start) B.protocol.start = { empty: true, soc: 0 };
       state.cell.startEmpty = false;
@@ -369,15 +398,8 @@ function commitInput(input) {
 
 function updateCell(patch) {
   const next = { ...state.cell, ...patch };
-  const bad = [
-    [!(next.capacityAh > 0), 'Capacity must be > 0 Ah.'],
-    [!(next.vMin < next.vMax), 'Min voltage must be below max voltage.'],
-    [!(next.tau > 0), 'τ must be > 0 s.'],
-    [!(next.r0 >= 0 && next.r1 >= 0), 'Resistances must be ≥ 0.'],
-    [!(next.maxChargeC >= 0 && next.maxDischargeC >= 0), 'Max rates must be ≥ 0.'],
-    [!(next.initialSoc >= 0 && next.initialSoc <= 1), 'Start SOC must be 0–100 %.'],
-  ].find(([c]) => c);
-  if (bad) { toast(bad[1], 'error'); rerender(); return; }
+  const bad = cellProblem(next);
+  if (bad) { toast(bad, 'error'); rerender(); return; }
   state.cell = next;
   save();
   simulateBuild();
@@ -566,7 +588,7 @@ function renderView(v) {
   const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), state.options);
   const sumHtml = sum && !stale
     ? `<span class="muted"${S.sim.stopped === 'budget' ? ' title="Too long to simulate completely: this is how far the simulation got."' : ''}>${S.sim.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
-    : (p.steps.length ? '<span class="muted">simulating…</span><span class="sep">·</span>' : '');
+    : (p.steps.length ? `<span class="muted">${S.issues.some((x) => x.code === 'sim-failed') ? 'simulation failed' : 'simulating…'}</span><span class="sep">·</span>` : '');
   $(`#status-${v}`).innerHTML = `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
     <span class="grow"></span>
     <label class="check"><input type="checkbox" id="opt-safety-${v}"${state.options.ignoreSafety ? ' checked' : ''}> Run past safety trips</label>

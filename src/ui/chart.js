@@ -387,11 +387,23 @@ export class TimeChart {
 
     el.addEventListener('wheel', (e) => {
       if (!this.opts.interactive || !this.data?.sim?.duration || !this.g) return;
+      const dur = this.data.sim.duration;
+      const span = this.view[1] - this.view[0];
+      // sideways (trackpad swipe, shift+wheel): pan
+      const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+      if (Math.abs(dx) > Math.abs(e.shiftKey ? 0 : e.deltaY)) {
+        if (span >= dur) return;
+        e.preventDefault();
+        const a = Math.min(Math.max(0, this.view[0] + (dx / this.g.pw) * span), dur - span);
+        this.zoomTo(a, a + span);
+        return;
+      }
+      // zooming out when already showing everything: let the page scroll
+      if (e.deltaY > 0 && span >= dur) return;
       e.preventDefault();
       const p = pos(e);
       const tc = this.t(Math.min(Math.max(p.x, L), this.g.RX), this.g);
       const k = Math.exp(e.deltaY * 0.0015);
-      const dur = this.data.sim.duration;
       let a = tc - (tc - this.view[0]) * k;
       let b = tc + (this.view[1] - tc) * k;
       if (b - a >= dur) { a = 0; b = dur; }

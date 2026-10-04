@@ -133,15 +133,16 @@ export const EXAMPLES = {
     build(cell) {
       const s = [];
       s.push(makeStep('CCCV_Chg', { rate: 0.5, volt: cell.vMax, stopRate: 0.05 }));
-      const r0 = makeStep('Rest', { time: 3600 });
-      s.push(r0);
+      // Step down 10 % first: a charge pulse at 100 % SOC would hit the cutoff at once.
+      const down = makeStep('CC_DChg', { rate: 1 / 3, volt: cell.vMin, cap: 0.1 });
+      s.push(down);
+      s.push(makeStep('Rest', { time: 3600 }));
       s.push(makeStep('CC_DChg', { rate: 1, volt: cell.vMin, time: 10 }));
       s.push(makeStep('Rest', { time: 40 }));
       s.push(makeStep('CC_Chg', { rate: 0.75, volt: cell.vMax, time: 10 }));
       s.push(makeStep('Rest', { time: 40 }));
-      s.push(makeStep('CC_DChg', { rate: 1 / 3, volt: cell.vMin, cap: 0.1 }));
-      s.push(makeStep('Cycle', { target: r0.id, count: 9 }));
-      return base('Pulse resistance', cell, s, 'pulses every 10 % SOC');
+      s.push(makeStep('Cycle', { target: down.id, count: 9 }));
+      return base('Pulse resistance', cell, s, 'pulses at 90 % to 10 % SOC');
     },
   },
   buggy: {
