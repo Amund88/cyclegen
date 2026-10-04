@@ -77,6 +77,7 @@ describe('neware reader', () => {
   it('round-trips every example protocol', () => {
     for (const ex of Object.values(EXAMPLES)) {
       const p = ex.build(cell);
+      if (p.steps.some((x) => x.type === 'Pause')) continue; // split exports: covered in formation.test.js
       const back = fileToProtocol(readNeware(writeNeware(p, cell)), cell.capacityAh);
       expect(back.steps).toHaveLength(p.steps.length);
       back.steps.forEach((s, i) => {

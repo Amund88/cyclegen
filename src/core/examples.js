@@ -78,6 +78,24 @@ export const EXAMPLES = {
     label: 'Formation…',
     build: (cell, options) => buildFormation(cell, options),
   },
+  formationCycling: {
+    label: 'Formation + degassing + 4× (3 checkups + 47 cycles)',
+    build(cell) {
+      const p = buildFormation(cell, { degas: true, checkCycles: 0, storeSocPct: 100 });
+      const ck = makeStep('CC_DChg', { rate: 1 / 3, volt: cell.vMin, label: 'Checkup' });
+      const cy = makeStep('CC_DChg', { rate: 1, volt: cell.vMin, label: 'Cycling' });
+      p.steps.push(
+        ck, makeStep('Rest', { time: 1800 }), makeStep('CCCV_Chg', { rate: 1 / 3, volt: cell.vMax, stopRate: 0.05 }), makeStep('Rest', { time: 1800 }),
+        makeStep('Cycle', { target: ck.id, count: 3 }),
+        cy, makeStep('Rest', { time: 600 }), makeStep('CCCV_Chg', { rate: 0.5, volt: cell.vMax, stopRate: 0.05 }), makeStep('Rest', { time: 600 }),
+        makeStep('Cycle', { target: cy.id, count: 47 }),
+        makeStep('Cycle', { target: ck.id, count: 4 }),
+      );
+      p.name = 'Formation_cycling';
+      p.remark = 'Formation from 0 V, 3 d aging, degassing; 4x (3 checkups C/3 + 47 cycles 1C dch, C/2 ch)';
+      return p;
+    },
+  },
   cycleLife: {
     label: 'Cycle life with periodic RPT',
     build(cell) {
