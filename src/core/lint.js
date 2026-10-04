@@ -175,6 +175,13 @@ export function lint(protocol, cell, sim) {
     add('info', 'step-safety', `${label(i)}: own safety limits — lower ${fmtLim(w.vLower)}, upper ${fmtLim(w.vUpper)} (protocol: ${fmtLim(g.vLower)} / ${fmtLim(g.vUpper)}).`, { stepIndex: i });
   });
 
+  // Steps with their own record conditions (kept from an opened file).
+  const recText = (r) => [r.time > 0 ? `every ${recTime(r.time)}` : '', r.volt > 0 ? `on ${+(r.volt * 1000).toFixed(1)} mV` : ''].filter(Boolean).join(' or ') || 'off';
+  steps.forEach((st, i) => {
+    if (!st.record || st.type === 'Cycle' || st.type === 'Pause') return;
+    add('info', 'step-record', `${label(i)}: own record condition — ${recText(st.record)} (protocol: ${recText(protocol.record ?? {})}).`, { stepIndex: i });
+  });
+
   // Record conditions: the file holds whole ms and whole 0.1 mV.
   const rec = protocol.record ?? {};
   if (rec.time > 0 && Math.round(rec.time * 1e3) < 1) add('error', 'record-zero', `Record time ${recTime(rec.time)} is below 1 ms and is written as 0 — no time-based recording.`);

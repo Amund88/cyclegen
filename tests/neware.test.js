@@ -134,6 +134,16 @@ describe('neware reader', () => {
     expect(eff(p.steps[1]).vUpper).toBeCloseTo(4.25, 6);
   });
 
+  it('keeps per-step record conditions (e.g. fast recording on pulses)', () => {
+    const steps = [makeStep('Rest', { time: 600 }), makeStep('CC_DChg', { rate: 2, volt: 2.5, time: 10, record: { time: 0.1, volt: null, curr: null } }), makeStep('Rest', { time: 40 })];
+    const p = { ...emptyProtocol(), name: 'r', steps };
+    const back = fileToProtocol(readNeware(writeNeware(p, cell)), cell.capacityAh, 'r');
+    expect(back.record.time).toBe(10);
+    expect(back.steps[1].record.time).toBe(0.1);
+    expect(back.steps[0].record).toBeUndefined();
+    expect(writeNeware(back, cell)).toBe(writeNeware(p, cell));
+  });
+
   it('rejects files that are not Neware step files', () => {
     expect(() => readNeware('<root><foo/></root>')).toThrow(/Not a Neware step file/);
     expect(() => readNeware('hello <<<')).toThrow(/^Not a valid XML file/);

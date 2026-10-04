@@ -133,7 +133,8 @@ export function cloneProtocol(p) {
 export function duplicateSteps(steps) {
   const map = new Map();
   const copies = steps.map((s) => {
-    const c = { ...s, id: newId() };
+    // deep copy: per-step safety and preserved file fields must not be shared
+    const c = { ...JSON.parse(JSON.stringify(s)), id: newId() };
     map.set(s.id, c.id);
     return c;
   });

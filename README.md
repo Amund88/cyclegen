@@ -30,7 +30,8 @@ npm run build
 - Add steps with the links under the table (inserted after the selected row). Change a step's type with its
   type menu; values that still apply are kept.
 - Row actions on hover: move up/down, duplicate, delete. Keyboard: `Del`, `Ctrl+D`, `Alt+↑/↓` to move,
-  `↑/↓` to select, `Shift` to extend, `Ctrl+Z` / `Ctrl+Shift+Z`.
+  `↑/↓` to select, `Shift` to extend, `Ctrl+Z` / `Ctrl+Shift+Z`. Undo also covers the cell row and model
+  (capacity, window, chemistry, R, τ). Numbers accept a decimal comma (`0,5`).
 - Shift-click a range of rows, then **Wrap in loop**. Loops point at their start step by id, so moving or
   deleting steps never silently retargets a loop; brackets in the left gutter show loop spans.
 - Click the chart to select the step running at that moment. Wheel zooms; drag, Shift+wheel or a sideways
@@ -89,7 +90,8 @@ From the simulated run:
 ## The simulation model
 
 OCV(SOC) curve per chemistry (rescaled so 0–100 % SOC spans the cell's min–max voltage), a series resistance
-and one RC pair, with resistances given as overpotential per C. CV phases are solved implicitly. Each step runs
+and one RC pair, with resistances given as overpotential per C (defaults ≈ 50 mΩ for 3 Ah: R₀ 50 mV/C, R₁ 100 mV/C,
+τ 900 s, so a C/2 CC-CV spends ~20 min in CV). CV phases are solved implicitly. Each step runs
 with adaptive time steps and ends exactly on the limit that fires. Loops follow Neware semantics: a Cycle step
 with count *N* runs its block *N* times in total, and inner loop counters reset when the loop exits.
 
@@ -103,7 +105,7 @@ Written as BTS7 config version 15 with `Scale=1000`, using the unit scaling of t
 capacity Ah×3.6e9. All values are written as integers. CC steps use `Stop_Volt`; CV and CC-CV steps use
 `Volt` + `Stop_Curr` (+ `Curr` as the CC current / CV current limit). Loops use `Start_Step` (1-based) and
 `Cycle_Count`. The safety window and record conditions are written into every step; files with different
-limits per step keep them per step. Remark is the protocol's remark (or its name if empty). The file is declared
+limits per step keep them per step; the same goes for record conditions (e.g. pulses recorded every 0.1 s). Remark is the protocol's remark (or its name if empty). The file is declared
 GB2312, so text is written as ASCII: accents are dropped (`før` → `for`) and other scripts become XML character
 references. Opened files are read as UTF-8 if valid, otherwise as GB18030.
 

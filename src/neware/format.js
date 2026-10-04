@@ -91,7 +91,7 @@ export function writeNeware(protocol, cell) {
       VoltLower: V(sf.vLower),
       CurrUpper: A(sf.cUpper),
     };
-    const rec = protocol.record ?? {};
+    const rec = s.record ?? protocol.record ?? {};
     const record = s.type === 'End' ? {} : { Time: S(rec.time), Volt: rec.volt > 0 ? raw('volt', rec.volt) : null, Curr: A(rec.curr) };
     const limit = { ...(s.keep?.limit ?? {}) };
     const other = {};
@@ -305,6 +305,17 @@ export function readNeware(xmlText) {
 }
 
 const sameSafety = (a, b) => a.vUpper === b.vUpper && a.vLower === b.vLower && a.aUpper === b.aUpper;
+const sameRecord = (a = {}, b = {}) => a.time === b.time && a.volt === b.volt && a.curr === b.curr;
+// The most common value among the steps (first wins a tie).
+const mostCommon = (list, same) => {
+  let best = list[0];
+  let bestN = 0;
+  for (const x of list) {
+    const n = list.filter((y) => same(x, y)).length;
+    if (n > bestN) { bestN = n; best = x; }
+  }
+  return best;
+};
 
 // File (SI) + capacity -> protocol in C-rates. Trailing End is dropped (the writer re-adds it).
 export function fileToProtocol(file, capacityAh, name = '') {
@@ -383,13 +394,18 @@ export function fileToProtocol(file, capacityAh, name = '') {
     });
   }
 
-  const rec = live[0]?.record ?? {};
+  // Record conditions the same way: e.g. pulse steps that record every 0.1 s keep it.
+  const rec = live.length ? mostCommon(live.map((f) => f.record ?? {}), sameRecord) : {};
+  const toRecord = (r) => ({ time: r.time ?? null, volt: r.volt ?? null, curr: r.curr != null ? r.curr / capacityAh : null });
+  fsteps.forEach((f, i) => {
+    if (f.type !== 'End' && f.type !== 'Cycle' && !sameRecord(f.record ?? {}, rec)) steps[i].record = toRecord(f.record ?? {});
+  });
   return {
     name: name || file.meta.remark || 'Imported protocol',
     remark: file.meta.remark ?? '',
     creator: file.meta.creator ?? '',
     steps,
     safety,
-    record: { time: rec.time ?? null, volt: rec.volt ?? null, curr: rec.curr != null ? rec.curr / capacityAh : null },
+    record: toRecord(rec),
   };
 }
