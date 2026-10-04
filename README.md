@@ -33,7 +33,8 @@ npm run build
   `↑/↓` to select, `Shift` to extend, `Ctrl+Z` / `Ctrl+Shift+Z`.
 - Shift-click a range of rows, then **Wrap in loop**. Loops point at their start step by id, so moving or
   deleting steps never silently retargets a loop; brackets in the left gutter show loop spans.
-- Click the chart to select the step running at that moment. The draft is kept in browser storage.
+- Click the chart to select the step running at that moment. Wheel zooms; drag, Shift+wheel or a sideways
+  swipe pans; double-click fits. The draft is kept in browser storage.
 
 **Inspect**
 
@@ -102,7 +103,9 @@ Written as BTS7 config version 15 with `Scale=1000`, using the unit scaling of t
 capacity Ah×3.6e9. All values are written as integers. CC steps use `Stop_Volt`; CV and CC-CV steps use
 `Volt` + `Stop_Curr` (+ `Curr` as the CC current / CV current limit). Loops use `Start_Step` (1-based) and
 `Cycle_Count`. The safety window and record conditions are written into every step; files with different
-limits per step keep them per step. Remark is the protocol's remark (or its name if empty).
+limits per step keep them per step. Remark is the protocol's remark (or its name if empty). The file is declared
+GB2312, so text is written as ASCII: accents are dropped (`før` → `for`) and other scripts become XML character
+references. Opened files are read as UTF-8 if valid, otherwise as GB18030.
 
 Importing a file and exporting it again keeps what the model doesn't represent: pulse and simulation
 definitions, Pow/RI/DV limits, `Param1`, extra protections (current lower, delay times, …), Creator and Remark.
