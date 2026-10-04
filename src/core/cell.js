@@ -49,9 +49,10 @@ export function defaultCell(chemistry = 'NMC') {
     maxDischargeC: 2,
     initialSoc: 0.3,
     startEmpty: false, // fresh, unformed cell at 0 V (overrides initialSoc)
-    r0: 0.03,   // V per C, instantaneous
-    r1: 0.02,   // V per C, polarisation
-    tau: 120,   // s, polarisation time constant
+    // ~50 mΩ in total for a 3 Ah cell: a C/2 CC-CV spends ~20 min in CV, a 1C one ~35 min
+    r0: 0.05,   // V per C, instantaneous
+    r1: 0.10,   // V per C, polarisation (diffusion)
+    tau: 900,   // s, polarisation time constant
   };
 }
 

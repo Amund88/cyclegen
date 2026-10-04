@@ -57,7 +57,12 @@ function cellProblem(c) {
 function loadCell(raw) {
   const base = defaultCell(CHEMISTRIES[raw?.chemistry] ? raw.chemistry : 'NMC');
   const c = { ...base };
-  for (const k of Object.keys(base)) if (typeof raw?.[k] === typeof base[k]) c[k] = raw[k];
+  // the old model defaults, never changed by the user: take the new ones
+  const oldModel = raw?.r0 === 0.03 && raw?.r1 === 0.02 && raw?.tau === 120;
+  for (const k of Object.keys(base)) {
+    if (oldModel && ['r0', 'r1', 'tau'].includes(k)) continue;
+    if (typeof raw?.[k] === typeof base[k]) c[k] = raw[k];
+  }
   return cellProblem(c) ? base : c;
 }
 function loadProtocol(raw) {
@@ -208,10 +213,26 @@ const rerender = () => setTimeout(() => preserveEdit(render));
 
 // ---------------- build: edits ----------------
 
-function commit(mutator) {
-  B.undo.push(JSON.stringify(B.protocol));
+// Undo covers the protocol and the cell settings (capacity, window, model), since
+// both change what the simulation shows.
+const snapshot = () => JSON.stringify({ protocol: B.protocol, cell: state.cell });
+function pushUndo() {
+  B.undo.push(snapshot());
   if (B.undo.length > 200) B.undo.shift();
   B.redo = [];
+}
+function restore(json) {
+  const s = JSON.parse(json);
+  B.protocol = s.protocol;
+  if (JSON.stringify(s.cell) !== JSON.stringify(state.cell)) {
+    state.cell = s.cell;
+    if (I.file) reinterpretInspect();
+    toast('Cell settings restored.');
+  }
+  changed();
+}
+function commit(mutator) {
+  pushUndo();
   mutator(B.protocol);
   changed();
 }
@@ -341,15 +362,13 @@ const actions = {
   },
   undo() {
     if (!B.undo.length) return;
-    B.redo.push(JSON.stringify(B.protocol));
-    B.protocol = JSON.parse(B.undo.pop());
-    changed();
+    B.redo.push(snapshot());
+    restore(B.undo.pop());
   },
   redo() {
     if (!B.redo.length) return;
-    B.undo.push(JSON.stringify(B.protocol));
-    B.protocol = JSON.parse(B.redo.pop());
-    changed();
+    B.undo.push(snapshot());
+    restore(B.redo.pop());
   },
 };
 
@@ -400,6 +419,8 @@ function updateCell(patch) {
   const next = { ...state.cell, ...patch };
   const bad = cellProblem(next);
   if (bad) { toast(bad, 'error'); rerender(); return; }
+  if (JSON.stringify(next) === JSON.stringify(state.cell)) { rerender(); return; }
+  pushUndo();
   state.cell = next;
   save();
   simulateBuild();
