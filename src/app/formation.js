@@ -1,6 +1,6 @@
 // The formation template panel (Load example → Formation…).
 
-import { precharge0VTarget } from '../core/examples.js';
+import { precharge0VTarget, safetyFor } from '../core/examples.js';
 import { fmtRate, escapeHtml as esc, toNum } from '../core/format.js';
 import { parseRate } from '../ui/describe.js';
 import { state } from './state.js';
@@ -53,9 +53,11 @@ export function readFormPanel() {
     if (t === '' || bad || pct) { $(`#fp-${k}`).focus(); return { error: `Check “${$(`#fp-${k}`).closest('.fp-grid > span')?.previousElementSibling?.textContent ?? k}”.` }; }
     out[k] = v;
   }
-  if (out.zeroV && !(out.zeroVolt > 0 && out.zeroVolt < state.cell.vMax)) {
+  // Lower protection comes back on after the precharge: it has to end above that limit.
+  const low = safetyFor(state.cell).vLower;
+  if (out.zeroV && !(out.zeroVolt > low && out.zeroVolt < state.cell.vMax)) {
     $('#fp-zeroVolt').focus();
-    return { error: `Precharge voltage must be between 0 and ${state.cell.vMax} V.` };
+    return { error: `Precharge voltage must be between ${low} V (the lower safety limit, back on after the precharge) and ${state.cell.vMax} V.` };
   }
   // Keep "auto" (30 % into the window) so it follows a later chemistry change.
   if (Math.abs(out.zeroVolt - precharge0VTarget(state.cell)) < 1e-9) out.zeroVolt = null;

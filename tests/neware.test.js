@@ -183,7 +183,7 @@ describe('neware: import -> export keeps what the model does not represent', () 
     expect(again).toContain('<Remark Value="keep me" />');
   });
 
-  it('per-step safety: loop steps are ignored and new steps inherit the first window', () => {
+  it('per-step safety: a loop step\'s Protect does not switch the file to per-step mode; new steps inherit the window', () => {
     const a = makeStep('CC_Chg', { rate: 0.5, volt: 4.2 });
     const xml = writeNeware({
       ...emptyProtocol(),
@@ -194,12 +194,14 @@ describe('neware: import -> export keeps what the model does not represent', () 
       .replace(/(<Step3 [\s\S]*?<Volt>\s*)<Upper Is_Select="1" Value="42500" \/>\s*<Lower Is_Select="1" Value="24000" \/>/,
         '$1<Upper Is_Select="0" Value="0" />\n<Lower Is_Select="0" Value="0" />');
     const p = fileToProtocol(readNeware(xml), cell.capacityAh);
-    expect(p.steps.some((s) => s.safety)).toBe(false);
+    // the loop keeps its own (empty) protection so the file round-trips; working steps share the window
+    expect(p.steps.filter((s) => s.type !== 'Cycle').some((s) => s.safety)).toBe(false);
     expect(p.safety.vUpper).toBeCloseTo(4.25, 6);
 
     const mixed = xml.replace('<Upper Is_Select="1" Value="42500" />', '<Upper Is_Select="1" Value="43000" />');
     const q = fileToProtocol(readNeware(mixed), cell.capacityAh);
     expect(q.safety.vUpper).toBeCloseTo(4.3, 6);
-    expect(q.steps[2].safety).toBeUndefined();
+    expect(q.steps[2].safety).toEqual({ vUpper: null, vLower: null, cUpper: null }); // as in the file
+    expect(writeNeware(fileToProtocol(readNeware(xml), cell.capacityAh), cell)).toBe(writeNeware(p, cell));
   });
 });

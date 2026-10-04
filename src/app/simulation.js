@@ -7,7 +7,7 @@ import { createRunner } from '../runner.js';
 import {
   state, B, I, simCell, snapshotKey,
 } from './state.js';
-import { preserveEdit } from './dom.js';
+import { preserveEdit, charts } from './dom.js';
 import { render, rerender } from './render.js';
 import { pickIssue } from './selection.js';
 
@@ -65,10 +65,11 @@ export async function simulateInspect() {
 // The opened file read again, e.g. after a capacity change (currents are in C).
 export function reinterpretInspect() {
   const start = I.protocol?.start;
+  // Re-reading gives the steps new ids: keep the selection by position.
+  const selected = (I.protocol?.steps ?? []).map((s, i) => (I.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
   I.protocol = fileToProtocol(I.file, state.cell.capacityAh, I.fileName.replace(/\.xml$/i, ''));
   I.protocol.start = start ?? inferStart(I.protocol, state.cell.initialSoc);
-  const ids = new Set(I.protocol.steps.map((s) => s.id));
-  I.selected = new Set([...I.selected].filter((id) => ids.has(id)));
+  I.selected = new Set(selected.map((i) => I.protocol.steps[i]?.id).filter(Boolean));
   simulateInspect();
 }
 
@@ -83,6 +84,7 @@ export function openFileText(text, name) {
     I.protocol = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
     I.protocol.start = inferStart(I.protocol, state.cell.initialSoc);
     I.startGuessed = true;
+    charts.inspect.run.fitNextRun(); // a different file: don't keep the old zoom
     // Pre-select the first step with an error so the zoom shows something useful.
     simulateInspect().then(() => {
       const first = I.issues.find((x) => x.severity === 'error' && x.stepIndex != null) ?? I.issues.find((x) => x.stepIndex != null);

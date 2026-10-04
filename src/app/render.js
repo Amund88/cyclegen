@@ -78,7 +78,7 @@ function renderCellRow() {
   set('#c-r1', +(c.r1 * 1000).toFixed(2));
   set('#c-tau', +c.tau.toFixed(1));
   const sf = p?.safety ?? {};
-  const perStep = p?.steps.some((s) => s.safety);
+  const perStep = p?.steps.some((s) => s.safety && s.type !== 'Cycle'); // a loop's own Protect does nothing
   const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '');
   set('#s-vLower', fmt(sf.vLower, 2));
   set('#s-vUpper', fmt(sf.vUpper, 2));
@@ -154,7 +154,7 @@ function renderView(v) {
     S.zIssuesFor = [S.issues, z];
   }
   const issues = z ? S.zIssues : S.issues;
-  if (runChart.data?.sim && (runChart.data.sim === S.compressed) !== !!z) runChart.fitted = true; // mode switched: refit
+  if (runChart.data?.sim && (runChart.data.sim === S.compressed) !== !!z) runChart.fitNextRun(); // mode switched: refit
   document.querySelectorAll(`[data-mode][data-view="${v}"]`).forEach((b) => {
     b.classList.toggle('on', (b.dataset.mode === 'compressed') === !!z);
     b.disabled = b.dataset.mode === 'compressed' && !S.compressed;

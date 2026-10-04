@@ -2,7 +2,7 @@
 
 import { emptyProtocol, makeStep } from './protocol.js';
 
-const safetyFor = (cell) => ({
+export const safetyFor = (cell) => ({
   vUpper: +(cell.vMax + 0.05).toFixed(3),
   vLower: +(cell.vMin - 0.1).toFixed(3),
   cUpper: null,

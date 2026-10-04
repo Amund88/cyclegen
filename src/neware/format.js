@@ -381,24 +381,22 @@ export function fileToProtocol(file, capacityAh, name = '') {
     const n = live.filter((x) => sameSafety(x.protect, f.protect)).length;
     if (n > best) { best = n; first = f.protect; }
   }
-  const uniform = live.every((f) => sameSafety(f.protect, first));
   const toSafety = (p) => ({
     vUpper: p.vUpper ?? null,
     vLower: p.vLower ?? null,
     cUpper: p.aUpper != null ? p.aUpper / capacityAh : null,
   });
   const safety = toSafety(first);
-  if (!uniform) {
-    fsteps.forEach((f, i) => {
-      if (f.type !== 'End' && f.type !== 'Cycle' && !sameSafety(f.protect, first)) steps[i].safety = toSafety(f.protect);
-    });
-  }
+  fsteps.forEach((f, i) => {
+    // loop steps too: they run no current, but their Protect should survive a round trip
+    if (f.type !== 'End' && !sameSafety(f.protect, first)) steps[i].safety = toSafety(f.protect);
+  });
 
   // Record conditions the same way: e.g. pulse steps that record every 0.1 s keep it.
   const rec = live.length ? mostCommon(live.map((f) => f.record ?? {}), sameRecord) : {};
   const toRecord = (r) => ({ time: r.time ?? null, volt: r.volt ?? null, curr: r.curr != null ? r.curr / capacityAh : null });
   fsteps.forEach((f, i) => {
-    if (f.type !== 'End' && f.type !== 'Cycle' && !sameRecord(f.record ?? {}, rec)) steps[i].record = toRecord(f.record ?? {});
+    if (f.type !== 'End' && !sameRecord(f.record ?? {}, rec)) steps[i].record = toRecord(f.record ?? {});
   });
   return {
     name: name || file.meta.remark || 'Imported protocol',

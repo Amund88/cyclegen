@@ -51,7 +51,7 @@ export function replaceProtocol(p) {
     Object.assign(cur, p);
   });
   selectIds([]);
-  charts.build.run.fitted = true; // show the whole new run
+  charts.build.run.fitNextRun(); // show the whole new run
 }
 
 export const actions = {

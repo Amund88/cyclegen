@@ -82,7 +82,10 @@ export class TimeChart {
     this.data = data;
     const dur = data.sim?.duration ?? 0;
     if (data.view) this.view = data.view.slice();
-    else if (!this.view || data.sim !== prev && (this.fitted || !prev)) this.view = [0, dur];
+    else if (!this.view || data.sim !== prev && (this.fitted || this.fitNext || !prev)) {
+      this.view = [0, dur];
+      if (data.sim) this.fitNext = false;
+    }
     if (this.view && dur) {
       // keep the window inside the (possibly shorter) new run
       const span = Math.min(this.view[1] - this.view[0], dur);
@@ -102,6 +105,10 @@ export class TimeChart {
     return ['sim', 'steps', 'rev', 'cell', 'safety', 'issues', 'empty', 'focusStep'].every((k) => d[k] === data[k])
       && same(d.selected ?? [], data.selected ?? []) && same(d.view, data.view);
   }
+
+  // Show the whole of the next run that arrives (a new protocol, a view mode change),
+  // even if the chart is redrawn with the old run in between.
+  fitNextRun() { this.fitNext = true; }
 
   fit() {
     if (!this.data?.sim) return;

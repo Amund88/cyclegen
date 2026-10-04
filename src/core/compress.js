@@ -27,13 +27,16 @@ export function compressSim(sim, steps, keep = 2) {
   const breaks = [];
   const shifts = []; // [realFrom, realTo, shift]
   const n = sim.t.length;
-  const push = (k, shift) => { T.push(sim.t[k] + shift); V.push(sim.v[k]); C.push(sim.c[k]); Q.push(sim.soc[k]); R.push(sim.t[k]); };
+  // t + shift can come out a few ns below the previous sample far into a long run
+  // (cancellation); keep the axis monotonic for the binary searches on it.
+  const pushT = (t) => T.push(T.length ? Math.max(t, T[T.length - 1]) : t);
+  const push = (k, shift) => { pushT(sim.t[k] + shift); V.push(sim.v[k]); C.push(sim.c[k]); Q.push(sim.soc[k]); R.push(sim.t[k]); };
   // value at an arbitrary real time (linear between samples)
   const pushAt = (t, shift) => {
     const k = Math.min(sampleAt(sim, t), n - 2);
     const f = sim.t[k + 1] > sim.t[k] ? Math.min(1, Math.max(0, (t - sim.t[k]) / (sim.t[k + 1] - sim.t[k]))) : 0;
     const lerp = (a) => a[k] + (a[k + 1] - a[k]) * f;
-    T.push(t + shift); V.push(lerp(sim.v)); C.push(sim.c[k + 1]); Q.push(lerp(sim.soc)); R.push(t);
+    pushT(t + shift); V.push(lerp(sim.v)); C.push(sim.c[k + 1]); Q.push(lerp(sim.soc)); R.push(t);
   };
 
   let end = 0;
