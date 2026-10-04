@@ -314,3 +314,11 @@ table.steps { width: 100%; min-width: 1240px; border-collapse: collapse; table-l
 .status .remark:hover { border-color: var(--line); }
 .status .remark:focus { outline: none; border-color: var(--ink); color: var(--ink-2); }
 .status .remark::placeholder { color: var(--ghost); }
+.tc-break { stroke: #888; stroke-width: 1; stroke-dasharray: 3 3; }
+.tc-break-tick { fill: none; stroke: #888; stroke-width: 1.2; }
+.tt-break { color: var(--muted); font-style: italic; }
+.viewmode { display: inline-flex; gap: 2px; margin-left: 6px; }
+.viewmode button { border: 1px solid var(--line); background: #fff; padding: 1px 8px; font-size: 12px; cursor: pointer; color: var(--muted); }
+.viewmode button:first-child { border-radius: 3px 0 0 3px; }
+.viewmode button:last-child { border-radius: 0 3px 3px 0; }
+.viewmode button.on { background: var(--ink); border-color: var(--ink); color: #fff; }

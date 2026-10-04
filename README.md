@@ -54,6 +54,11 @@ file per part** (`name_part1.xml`, `name_part2.xml`, …). Run them in order on 
 the start is guessed from the first step (a discharge → 100 % SOC; a charge with lower protection off → 0 V)
 and can be changed under Start.
 
+**Full / Compressed** (run chart): Compressed shows the whole protocol with every loop cut down to its first
+2 runs, so the structure of a 30-day test is readable at a glance (formation and aging once, then e.g. 2 of the
+3 checkups and 2 of the 47 cycles in each outer pass). Dashed markers show where runs were cut (hover for how
+many and how long); the axis still shows real test time.
+
 **Run past safety trips** (status line): off, the simulation stops where the channel would stop the test.
 On, it keeps going and records each trip, which is how you find the second and third bug in one pass.
 

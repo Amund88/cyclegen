@@ -11,6 +11,7 @@ import {
 } from './core/protocol.js';
 import { lint, summarize } from './core/lint.js';
 import { simulate } from './core/simulate.js';
+import { compressSim } from './core/compress.js';
 import { EXAMPLES, FORMATION_DEFAULTS, precharge0VTarget } from './core/examples.js';
 import { fmtDuration, fmtRate, escapeHtml as esc, parseDuration } from './core/format.js';
 import { writeNeware, readNeware, fileToProtocol, exportFiles } from './neware/format.js';
@@ -48,6 +49,7 @@ function load() {
     if (saved?.cell) state.cell = { ...defaultCell(saved.cell.chemistry), ...saved.cell };
     if (saved?.options) state.options = { ...state.options, ...saved.options };
     if (saved?.formation) state.formation = { ...state.formation, ...saved.formation };
+    if (saved?.compress) state.compress = true;
     if (saved?.protocol) {
       B.protocol = { ...emptyProtocol(), ...saved.protocol };
       // older versions kept "starts at 0 V" on the cell; it belongs to the protocol
@@ -60,7 +62,7 @@ function load() {
 }
 function save() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation, compress: state.compress }));
   } catch { /* storage unavailable */ }
 }
 
@@ -74,7 +76,7 @@ const viewHtml = (v) => `
   <div class="tablewrap" id="table-${v}"></div>
   <div class="charts">
     <section class="panel">
-      <div class="phead"><b>Run</b><span class="muted" id="runinfo-${v}"></span><span class="grow"></span>
+      <div class="phead"><b>Run</b><span class="viewmode"><button data-mode="full" data-view="${v}">Full</button><button data-mode="compressed" data-view="${v}" title="Each loop shows its first 2 runs; the rest is cut out and marked">Compressed</button></span><span class="muted" id="runinfo-${v}"></span><span class="grow"></span>
         <span class="faint small">scroll to zoom · drag to pan</span><button class="link" data-fit="${v}">Fit</button></div>
       <div id="run-${v}"></div>
     </section>
@@ -140,7 +142,7 @@ for (const v of ['build', 'inspect']) {
   charts[v] = {
     run: new TimeChart($(`#run-${v}`), {
       fitY: 'all', vH: 150, cH: 64,
-      onPick: (idx) => pickStep(v, idx),
+      onPick: (idx, ex) => pickStep(v, idx, ex?.pass),
     }),
     detail: new TimeChart($(`#detail-${v}`), { interactive: false, fitY: 'view', vH: 150, cH: 64 }),
   };
@@ -577,8 +579,17 @@ function renderView(v) {
   // charts
   const selIdx = idx;
   const runChart = charts[v].run;
+  // Compressed: each loop shows its first 2 runs (cached per simulation).
+  if (S.sim && S.compressedFor !== S.sim) { S.compressed = compressSim(S.sim, 2); S.compressedFor = S.sim; }
+  const z = state.compress && S.compressed ? S.compressed : null;
+  const issues = z ? S.issues.map((x) => (Number.isFinite(x.t) ? { ...x, t: z.mapT(x.t) ?? NaN } : x)) : S.issues;
+  if (runChart.data?.sim && (runChart.data.sim === S.compressed) !== !!z) runChart.fitted = true; // mode switched: refit
+  document.querySelectorAll(`[data-mode][data-view="${v}"]`).forEach((b) => {
+    b.classList.toggle('on', (b.dataset.mode === 'compressed') === !!z);
+    b.disabled = b.dataset.mode === 'compressed' && !S.compressed;
+  });
   runChart.set({
-    sim: S.sim, steps: p.steps, cell: state.cell, safety: p.safety, issues: S.issues, selected: selIdx,
+    sim: z ?? S.sim, steps: p.steps, cell: state.cell, safety: p.safety, issues, selected: selIdx,
     empty: !p.steps.length ? 'Add a step to see the protocol on a time axis.'
       : S.sim ? 'The run stops at t = 0 — see the notes above.' : 'Simulating…',
   });
@@ -593,6 +604,12 @@ function renderRunInfo(v) {
   const el = $(`#runinfo-${v}`);
   if (!dur || !ch.view) { el.textContent = ''; return; }
   const [a, b] = ch.view;
+  const z = ch.data?.sim?.tReal ? ch.data.sim : null;
+  if (z) {
+    const skipped = z.breaks.reduce((n, x) => n + x.runs, 0);
+    el.textContent = `loops show 2 runs · ${skipped} runs cut · full run ${fmtDuration(z.realDuration)}`;
+    return;
+  }
   el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a)} – ${fmtDuration(b)} of ${fmtDuration(dur)}`;
 }
 
@@ -803,6 +820,8 @@ for (const v of ['build', 'inspect']) {
   const root = v === 'build' ? $('#view-build') : $('#inspect-body');
   root.addEventListener('click', (e) => {
     const t = e.target;
+    const mode = t.closest('[data-mode]');
+    if (mode) { state.compress = mode.dataset.mode === 'compressed'; save(); render(); return; }
     if (t.closest('[data-fit]')) { charts[v].run.fit(); renderRunInfo(v); return; }
     const pass = t.closest('[data-pass]');
     if (pass) { viewState(v).detailPass += Number(pass.dataset.pass); renderDetail(v, selIdxOf(v)); return; }

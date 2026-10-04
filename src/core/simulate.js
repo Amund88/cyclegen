@@ -12,7 +12,7 @@
 // real channel.
 
 import { ocv, ocvSlope, startSoc } from './cell.js';
-import { indexOfId, isCharge, usesCV } from './protocol.js';
+import { indexOfId, isCharge, usesCV, loopSpans } from './protocol.js';
 
 export const SIM_LIMITS = {
   maxExecs: 200_000,
@@ -48,7 +48,7 @@ export function simulate(protocol, cell, options = {}) {
 
   const safetyFor = (step) => step.safety ?? protocol.safety ?? {};
 
-  function runStep(step, index) {
+  function runStep(step, index, loopIter) {
     const chg = isCharge(step.type);
     const sign = chg ? 1 : -1;
     const pause = step.type === 'Pause';
@@ -69,6 +69,7 @@ export function simulate(protocol, cell, options = {}) {
     const soc0 = st.soc;
     const sampleStart = T.length;
     const exec = {
+      loopIter, // highest iteration index (0-based) among the loops this run sits in
       stepIndex: index, pass: passes[index], t0, t1: t0, reason: null,
       socStart: soc0, socEnd: soc0, vEnd: null, sampleStart, sampleEnd: sampleStart,
       inrush: false, peakSoc: soc0, minSoc: soc0, safetyHit: null,
@@ -212,6 +213,7 @@ export function simulate(protocol, cell, options = {}) {
 
   const fatal = new Set(['no-limit', 'invalid', 'safety-upper', 'safety-lower', 'safety-current', 'runaway', 'stuck', 'budget']);
   const counters = new Map();
+  const spans = loopSpans(steps).filter((l) => l.valid);
   let pc = 0;
   let execTotal = 0;
   let jumps = 0; // loop/skip passes, so a loop over only unsupported steps can't spin forever
@@ -251,7 +253,9 @@ export function simulate(protocol, cell, options = {}) {
     if (execTotal >= lim.maxExecs || st.t >= lim.maxTime) { stopped = 'budget'; break; }
     passes[pc] += 1;
     execTotal += 1;
-    const ex = runStep(step, pc);
+    let loopIter = 0;
+    for (const sp of spans) if (sp.start <= pc && pc < sp.cycleIndex) loopIter = Math.max(loopIter, counters.get(sp.cycleIndex) ?? 0);
+    const ex = runStep(step, pc, loopIter);
     if (fatal.has(ex.reason)) {
       stopped = ex.reason;
       events.push({ kind: ex.reason, t: st.t, stepIndex: pc });

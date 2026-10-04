@@ -236,6 +236,17 @@ export class TimeChart {
       else P.push(`<path d="M${cx},${cy - 6}L${cx + 5.5},${cy + 4}L${cx - 5.5},${cy + 4}Z" fill="${COL.warn}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`);
     }
 
+    // compressed view: where loop runs were cut out
+    for (const br of sim.breaks ?? []) {
+      if (br.t < ta || br.t > tb) continue;
+      const bx = X(br.t);
+      P.push(`<line x1="${bx}" x2="${bx}" y1="${g.vTop}" y2="${g.laneTop + g.laneH}" class="tc-break"/>`);
+      P.push(`<path d="M${bx - 4},${g.vTop - 2} l4,-5 l4,5" class="tc-break-tick"/>`);
+      if (br.label !== false) {
+        P.push(`<title>${br.runs} runs skipped (${esc(fmtDuration(br.time))})</title>`);
+      }
+    }
+
     // step lane
     let lastX = -Infinity;
     for (const e of vis) {
@@ -265,13 +276,27 @@ export class TimeChart {
     P.push(`<text class="tc-lbl" x="${L - 7}" y="${g.laneTop + g.laneH / 2 + 3.5}" text-anchor="end">Step</text>`);
 
     // time axis
-    const u = timeUnit(tb - ta);
-    for (const tk of ticks(ta / u.div, tb / u.div, Math.max(4, Math.floor(g.pw / 75)), [1, 2, 3, 5, 6])) {
-      const xx = X(tk * u.div);
-      P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
-      P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+tk.toFixed(4)}</text>`);
+    if (sim.tReal) {
+      // Compressed: ticks at even spacing, labelled with the real test time there.
+      const real = (t) => { const k = sampleAt(sim, t); return sim.tReal[k] + (t - sim.t[k]); };
+      const u = timeUnit(sim.realDuration ?? (tb - ta));
+      const nT = Math.max(4, Math.floor(g.pw / 90));
+      for (let j = 0; j < nT; j += 1) { // last tick would collide with the axis label
+        const t = ta + ((tb - ta) * j) / nT;
+        const xx = X(t);
+        P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
+        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+(real(t) / u.div).toFixed(u.div >= 3600 ? 1 : 0)}</text>`);
+      }
+      P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">test time, ${u.name}</text>`);
+    } else {
+      const u = timeUnit(tb - ta);
+      for (const tk of ticks(ta / u.div, tb / u.div, Math.max(4, Math.floor(g.pw / 75)), [1, 2, 3, 5, 6])) {
+        const xx = X(tk * u.div);
+        P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
+        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+tk.toFixed(4)}</text>`);
+      }
+      P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">time, ${u.name}</text>`);
     }
-    P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">time, ${u.name}</text>`);
 
     // pane labels
     P.push(`<line x1="${L}" x2="${L + 14}" y1="${g.vTop - 11}" y2="${g.vTop - 11}" stroke="${COL.v}" stroke-width="2" stroke-linecap="round"/>`);
@@ -376,6 +401,11 @@ export class TimeChart {
     el.addEventListener('dblclick', () => { if (this.opts.interactive) this.fit(); });
   }
 
+  breakNear(x, g) {
+    const br = (this.data.sim.breaks ?? []).find((b) => Math.abs(this.x(b.t, g) - x) < 6);
+    return br ? `<div class="tt-break">⋯ ${br.runs} runs skipped here (${fmtDuration(br.time)})</div>` : '';
+  }
+
   hover(p) {
     const d = this.data;
     const g = this.g;
@@ -395,7 +425,7 @@ export class TimeChart {
     this.cross.style.top = `${g.vTop}px`;
     this.cross.style.height = `${g.laneTop + g.laneH - g.vTop}px`;
     this.tip.innerHTML = `
-      <div class="tt-t">${fmtDuration(t, { precise: true })}</div>
+      <div class="tt-t">${fmtDuration(d.sim.tReal ? d.sim.tReal[k] + (t - d.sim.t[k]) : t, { precise: true })}</div>${this.breakNear(p.x, g)}
       <div><span class="tt-v">${d.sim.v[k].toFixed(3)} V</span>  <span class="tt-c">${c > 0 ? '+' : c < 0 ? '−' : ''}${fmtRate(Math.abs(c))}</span> <span class="tt-dim">${fmtAmps(Math.abs(c) * d.cell.capacityAh)}</span></div>
       <div class="tt-dim">${d.sim.soc[k] <= FRESH_SOC + 5e-4 ? 'fresh cell, 0 V' : d.sim.soc[k] < 0 ? 'below 0 % SOC (fresh cell)' : `SOC ${(d.sim.soc[k] * 100).toFixed(1)} %`}</div>
       ${step ? `<div>Step ${ex.stepIndex + 1} · ${esc(STEP_TYPES[step.type]?.label ?? step.type)}${step.label ? ` · ${esc(step.label)}` : ''}${runs > 1 ? ` · run ${ex.pass}/${runs}` : ''}</div>

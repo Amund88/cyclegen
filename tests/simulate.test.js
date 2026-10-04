@@ -151,3 +151,31 @@ describe('simulate: robustness', () => {
     expect(sim.events.length).toBe(1);
   });
 });
+
+describe('compressed view', () => {
+  it('keeps the first 2 runs of every loop, marks the rest as breaks, keeps one-off steps', async () => {
+    const { compressSim } = await import('../src/core/compress.js');
+    const aging = makeStep('Rest', { time: 3 * 86400 });
+    const a = makeStep('CC_DChg', { rate: 1, volt: 2.5 });
+    const b = makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 });
+    const c = makeStep('CC_DChg', { rate: 1, volt: 2.5 });
+    const d = makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 });
+    const p = proto([aging, a, b, makeStep('Cycle', { target: a.id, count: 3 }), c, d, makeStep('Cycle', { target: c.id, count: 47 }), makeStep('Cycle', { target: a.id, count: 4 })]);
+    const sim = simulate(p, { ...cell, initialSoc: 1 });
+    const z = compressSim(sim, 2);
+    const kept = (i) => z.execs.filter((e) => e.stepIndex === i).length;
+    expect(kept(0)).toBe(1);        // aging once
+    expect(kept(1)).toBe(4);        // 2 outer x 2 inner
+    expect(kept(4)).toBe(4);
+    expect(z.breaks.length).toBeGreaterThan(0);
+    const skippedRuns = z.breaks.reduce((s, x) => s + x.runs, 0);
+    expect(skippedRuns + z.execs.length).toBe(sim.execs.length);
+    expect(z.duration).toBeLessThan(sim.duration / 5);
+    expect(z.tReal[z.tReal.length - 1]).toBeLessThanOrEqual(sim.duration);
+    for (let k = 1; k < z.t.length; k += 1) expect(z.t[k]).toBeGreaterThanOrEqual(z.t[k - 1]);
+  });
+  it('returns null when nothing loops more than twice', async () => {
+    const { compressSim } = await import('../src/core/compress.js');
+    expect(compressSim(simulate(proto([makeStep('Rest', { time: 60 })]), cell), 2)).toBeNull();
+  });
+});
