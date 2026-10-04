@@ -1,0 +1,116 @@
+// Page skeleton and small DOM helpers.
+
+import { CHEMISTRIES } from '../core/cell.js';
+import { EXAMPLES } from '../core/examples.js';
+import { escapeHtml as esc } from '../core/format.js';
+
+export const $ = (sel) => document.querySelector(sel);
+
+// The two charts per view ({ run, detail }), created in main.js.
+export const charts = {};
+
+export function toast(msg, kind = '') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = `toast ${kind}`;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 4200);
+}
+
+// Re-render without losing the user's place: focus, caret and any half-typed value.
+export function preserveEdit(fn) {
+  const a = document.activeElement;
+  const id = a?.id;
+  const st = a?.tagName === 'INPUT'
+    ? { value: a.value, s: a.selectionStart, e: a.selectionEnd, dirty: a.value !== (a.dataset.orig ?? a.value) }
+    : null;
+  fn();
+  if (!id) return;
+  const n = document.getElementById(id);
+  if (!n || n === a) return; // still the same element: nothing was lost
+  n.focus({ preventScroll: true });
+  if (st && n.tagName === 'INPUT') {
+    if (st.dirty) n.value = st.value;
+    try { n.setSelectionRange(st.s, st.e); } catch { /* number inputs */ }
+  }
+}
+
+// Set innerHTML only when it changed (keeps focus and saves layout work).
+export function setHtml(el, html) {
+  if (el.dataset.html === html) return;
+  el.dataset.html = html;
+  el.innerHTML = html;
+}
+
+const viewHtml = (v) => `
+  <div class="status" id="status-${v}"></div>
+  <div class="selbar" id="selbar-${v}" hidden></div>
+  <div class="gnotes" id="gnotes-${v}" hidden></div>
+  <div class="tablewrap" id="table-${v}"></div>
+  <div class="charts">
+    <section class="panel">
+      <div class="phead"><b>Run</b><span class="viewmode"><button data-mode="full" data-view="${v}">Full</button><button data-mode="compressed" data-view="${v}" title="Loops show their first 2 runs and long steps are shortened; cuts are marked // on the time axis">Compressed</button></span><span class="muted" id="runinfo-${v}"></span><span class="grow"></span>
+        <span class="faint small">scroll to zoom · drag to pan</span><button class="link" data-fit="${v}">Fit</button></div>
+      <div id="run-${v}"></div>
+    </section>
+    <section class="panel">
+      <div class="phead" id="stephead-${v}"></div>
+      <div id="detail-${v}"></div>
+      <div class="pcap" id="stepcap-${v}"></div>
+    </section>
+  </div>`;
+
+export function buildLayout(root) {
+  const chemOptions = Object.entries(CHEMISTRIES).map(([k, c]) => `<option value="${k}">${esc(c.label)}</option>`).join('');
+  root.innerHTML = `
+  <header class="top">
+    <span class="brand">CycleGen</span>
+    <nav class="tabs">
+      <button data-tab="build">Build</button>
+      <button data-tab="inspect">Inspect</button>
+    </nav>
+    <div class="actions" id="actions-build">
+      <select id="example" aria-label="Load example"><option value="">Load example…</option>
+        ${Object.entries(EXAMPLES).filter(([k]) => k !== 'buggy').map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('')}</select>
+      <button class="btn" id="btn-import">Import XML</button>
+      <select id="export-mode" aria-label="Export with pauses" hidden><option value="single">One file</option><option value="split">Split at pauses</option></select>
+      <button class="btn primary" id="btn-export">Export XML</button>
+    </div>
+    <div class="actions" id="actions-inspect" hidden>
+      <button class="btn" id="btn-sample">Buggy example</button>
+      <button class="btn" id="btn-open">Open XML</button>
+      <button class="btn primary" id="btn-to-build" disabled>Edit in Build</button>
+    </div>
+  </header>
+  <div class="cellrow">
+    <label class="fld"><span>Chemistry</span><select id="c-chemistry">${chemOptions}</select></label>
+    <label class="fld"><span>Capacity</span><input class="box" id="c-capacityAh" data-cell="capacityAh"><i>Ah</i></label>
+    <span class="fld"><span>Window</span><input class="box" id="c-vMin" data-cell="vMin" aria-label="Min voltage"><i>–</i><input class="box" id="c-vMax" data-cell="vMax" aria-label="Max voltage"><i>V</i></span>
+    <span class="fld"><span>Safety</span><input class="box" id="s-vLower" data-safety="vLower" placeholder="off" aria-label="Safety lower"><i>/</i><input class="box" id="s-vUpper" data-safety="vUpper" placeholder="off" aria-label="Safety upper"><i>V</i><input class="box" id="s-cUpper" data-safety="cUpper" placeholder="off" aria-label="Safety max current"><i>C</i><span class="faint small" id="safety-note"></span></span>
+    <span class="fld"><span>Start</span><input class="box" id="c-start" aria-label="Start SOC"><i>% SOC</i>
+      <label class="check"><input type="checkbox" id="c-startEmpty"> 0 V (fresh cell)</label><span class="faint small" id="start-note"></span></span>
+    <button class="link" id="btn-model">Model ▾</button>
+  </div>
+  <div class="cellrow more" id="morerow" hidden>
+    <label class="fld"><span>Max charge</span><input class="box" id="c-maxChargeC" data-cell="maxChargeC"><i>C</i></label>
+    <label class="fld"><span>Max discharge</span><input class="box" id="c-maxDischargeC" data-cell="maxDischargeC"><i>C</i></label>
+    <label class="fld"><span>R₀</span><input class="box" id="c-r0" data-cell="r0" data-scale="1000"><i>mV/C</i></label>
+    <label class="fld"><span>R₁</span><input class="box" id="c-r1" data-cell="r1" data-scale="1000"><i>mV/C</i></label>
+    <label class="fld"><span>τ</span><input class="box" id="c-tau" data-cell="tau"><i>s</i></label>
+    <span class="fld" id="record-fields"><span>Record every</span><input class="box" id="r-time" data-record="time" placeholder="off"><i>s or</i><input class="box" id="r-volt" data-record="volt" placeholder="off"><i>V</i></span>
+  </div>
+  <main>
+    <section id="view-build"><div class="formpanel" id="formpanel" hidden></div>${viewHtml('build')}</section>
+    <section id="view-inspect" hidden>
+      <div class="drop" id="drop">
+        <div><b>Drop a Neware step file (.xml) here</b> or <button class="link" id="btn-open2">open one</button>.</div>
+        <div class="faint">Read in the browser; nothing is uploaded. Currents are converted to C with the capacity above.</div>
+        <div class="bad" id="drop-error"></div>
+      </div>
+      <div id="inspect-body" hidden>${viewHtml('inspect')}</div>
+    </section>
+  </main>
+  <input type="file" id="file" accept=".xml,text/xml,application/xml" hidden>
+  <div class="toast" id="toast" hidden></div>`;
+}

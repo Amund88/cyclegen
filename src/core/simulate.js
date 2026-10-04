@@ -11,7 +11,7 @@
 // walking away over a loop, ...) is visible on a time axis before it hits a
 // real channel.
 
-import { ocv, ocvSlope, startSoc } from './cell.js';
+import { ocvFor, startSoc } from './cell.js';
 import { indexOfId, isCharge, usesCV, loopSpans } from './protocol.js';
 
 export const SIM_LIMITS = {
@@ -27,10 +27,13 @@ const RUNAWAY_SOC = 0.3;     // stop simulating once SOC is 30 % outside [0, 1]
 export function simulate(protocol, cell, options = {}) {
   const lim = { ...SIM_LIMITS, ...options };
   const steps = protocol.steps;
-  const T = [];
-  const V = [];
-  const I = [];
-  const Q = [];
+  // Sample buffers, grown by doubling (typed arrays: no per-sample allocation).
+  let cap = 4096;
+  let n = 0;
+  let T = new Float64Array(cap);
+  let V = new Float32Array(cap);
+  let I = new Float32Array(cap);
+  let Q = new Float32Array(cap);
   const execs = [];
   const events = [];
   const passes = new Array(steps.length).fill(0);
@@ -39,9 +42,18 @@ export function simulate(protocol, cell, options = {}) {
   let throughput = 0; // in units of nominal capacity
   let stopped = 'end';
 
-  const vTerm = (soc, i, vrc) => ocv(cell, soc) + i * cell.r0 + vrc;
+  const ocv = ocvFor(cell);
+  const ocvSlope = (soc) => (ocv(soc + 1e-3) - ocv(soc - 1e-3)) / 2e-3;
+  const vTerm = (soc, i, vrc) => ocv(soc) + i * cell.r0 + vrc;
+  const grow = () => {
+    cap *= 2;
+    const g = (A, B) => { const x = new B(cap); x.set(A); return x; };
+    T = g(T, Float64Array); V = g(V, Float32Array); I = g(I, Float32Array); Q = g(Q, Float32Array);
+  };
   const push = (t, v, i, soc) => {
-    T.push(t); V.push(v); I.push(i); Q.push(soc);
+    if (n === cap) grow();
+    T[n] = t; V[n] = v; I[n] = i; Q[n] = soc;
+    n += 1;
   };
 
   push(0, vTerm(st.soc, 0, 0), 0, st.soc);
@@ -67,7 +79,7 @@ export function simulate(protocol, cell, options = {}) {
     // st.t is large enough that tiny remainders no longer change it (~194 days).
     const tEnd = t0 + timeLim;
     const soc0 = st.soc;
-    const sampleStart = T.length;
+    const sampleStart = n;
     const exec = {
       loopIter, // highest iteration index (0-based) among the loops this run sits in
       iters,    // { [loop step index]: iteration } for every loop this run sits in
@@ -80,8 +92,8 @@ export function simulate(protocol, cell, options = {}) {
       exec.reason = pause && reason === 'time' ? 'pause' : reason;
       exec.t1 = st.t;
       exec.socEnd = st.soc;
-      exec.vEnd = V[V.length - 1];
-      exec.sampleEnd = T.length;
+      exec.vEnd = V[n - 1];
+      exec.sampleEnd = n;
       execs.push(exec);
       return exec;
     };
@@ -98,8 +110,8 @@ export function simulate(protocol, cell, options = {}) {
       // CV: solve V(t+h) = Vhold implicitly (OCV linearised over the interval) so
       // stiff OCV regions don't oscillate; then clamp to the current limit.
       const e = Math.exp(-h / tau);
-      const k = Math.max(ocvSlope(cell, s.soc), 0);
-      let i = (step.volt - ocv(cell, s.soc) - s.vrc * e) / (cell.r0 + (k * h) / 3600 + cell.r1 * (1 - e));
+      const k = Math.max(ocvSlope(s.soc), 0);
+      let i = (step.volt - ocv(s.soc) - s.vrc * e) / (cell.r0 + (k * h) / 3600 + cell.r1 * (1 - e));
       i = chg ? Math.min(Math.max(i, 0), rateLim) : Math.max(Math.min(i, 0), -rateLim);
       return i;
     };
@@ -145,15 +157,18 @@ export function simulate(protocol, cell, options = {}) {
 
     let dt = 0.5;
     for (;;) {
-      if (T.length >= lim.maxSamples) return finish('budget');
+      if (n >= lim.maxSamples) return finish('budget');
       const elapsed = st.t - t0;
       let dtMax;
       if (mode === 'rest') dtMax = Math.min(600, Math.max(60, elapsed / 20));
       else {
         // Bound both SOC and voltage change per sample so knees stay resolved.
         const rate = Math.max(Math.abs(i), 0.01);
-        const slope = Math.max(ocvSlope(cell, st.soc), 0.05);
-        dtMax = Math.min(60, 18 / rate, 36 / (slope * rate));
+        const slope = Math.max(ocvSlope(st.soc), 0.05);
+        // CC is linear in SOC between samples, so it can step coarser than CV, whose
+        // current is solved on a linearised OCV and overshoots if the step is too long.
+        const f = mode === 'cc' ? 2 : 1;
+        dtMax = Math.min(60, (18 * f) / rate, (36 * f) / (slope * rate));
       }
       let h = Math.min(dt, dtMax, tEnd - st.t);
       const toEnd = h === tEnd - st.t;
@@ -272,10 +287,10 @@ export function simulate(protocol, cell, options = {}) {
   }
 
   return {
-    t: Float64Array.from(T),
-    v: Float32Array.from(V),
-    c: Float32Array.from(I),
-    soc: Float32Array.from(Q),
+    t: T.slice(0, n),
+    v: V.slice(0, n),
+    c: I.slice(0, n),
+    soc: Q.slice(0, n),
     execs,
     events,
     passes,

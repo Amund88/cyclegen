@@ -1,0 +1,236 @@
+// Changes to the protocol being built (and to the cell), with undo.
+
+import {
+  defaultStep, makeStep, indexOfId, duplicateSteps, STEP_FIELDS,
+} from '../core/protocol.js';
+import { parseDuration, toNum } from '../core/format.js';
+import { parseRate } from '../ui/describe.js';
+import {
+  state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds,
+} from './state.js';
+import { toast, preserveEdit, charts } from './dom.js';
+import { render, rerender } from './render.js';
+import { simulateBuild, simulateInspect, reinterpretInspect } from './simulation.js';
+
+// ---- undo: covers the protocol and the cell settings, since both change the result ----
+
+const snapshot = () => JSON.stringify({ protocol: B.protocol, cell: state.cell });
+function pushUndo() {
+  B.undo.push(snapshot());
+  if (B.undo.length > 200) B.undo.shift();
+  B.redo = [];
+}
+function restore(json) {
+  const s = JSON.parse(json);
+  B.protocol = s.protocol;
+  if (JSON.stringify(s.cell) !== JSON.stringify(state.cell)) {
+    state.cell = s.cell;
+    if (I.file) reinterpretInspect();
+    toast('Cell settings restored.');
+  }
+  changed();
+}
+
+export function commit(mutator) {
+  pushUndo();
+  mutator(B.protocol);
+  changed();
+}
+function changed() {
+  B.version += 1;
+  const ids = new Set(B.protocol.steps.map((s) => s.id));
+  B.selected = new Set([...B.selected].filter((id) => ids.has(id)));
+  save();
+  rerender();
+  simulateBuild();
+}
+// Replace the protocol in place (commit mutates B.protocol), dropping keys the new one lacks.
+export function replaceProtocol(p) {
+  commit((cur) => {
+    for (const k of Object.keys(cur)) delete cur[k];
+    Object.assign(cur, p);
+  });
+  selectIds([]);
+  charts.build.run.fitted = true; // show the whole new run
+}
+
+export const actions = {
+  select(id, { range = false, toggle = false } = {}) {
+    const steps = B.protocol.steps;
+    if (!id) selectIds([]);
+    else if (range && B.anchor && indexOfId(steps, B.anchor) >= 0) {
+      const a = indexOfId(steps, B.anchor);
+      const b = indexOfId(steps, id);
+      B.selected = new Set(steps.slice(Math.min(a, b), Math.max(a, b) + 1).map((s) => s.id));
+      B.detailPass = 1;
+    } else if (toggle) {
+      if (B.selected.has(id)) B.selected.delete(id); else B.selected.add(id);
+      B.anchor = id;
+    } else selectIds([id]);
+    preserveEdit(render);
+  },
+  insertAt(type, index) {
+    const step = defaultStep(type, state.cell);
+    commit((p) => {
+      if (type === 'Cycle') {
+        // Loop back over the block above it, up to the previous loop.
+        let start = index - 1;
+        while (start > 0 && p.steps[start - 1].type !== 'Cycle') start -= 1;
+        step.target = p.steps[Math.max(0, start)]?.id ?? null;
+      }
+      p.steps.splice(index, 0, step);
+    });
+    selectIds([step.id]);
+    // put the cursor in the first value of the new row (the label is optional)
+    setTimeout(() => (document.querySelector(`input[id^="f-${step.id}-"]:not([data-key="label"])`)
+      ?? document.querySelector(`input[id^="f-${step.id}-"]`))?.focus());
+  },
+  insertAfterSelection(type) {
+    const idx = selectedIndices();
+    actions.insertAt(type, idx.length ? idx[idx.length - 1] + 1 : B.protocol.steps.length);
+  },
+  move(id, delta) {
+    const from = indexOfId(B.protocol.steps, id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= B.protocol.steps.length) return;
+    commit((p) => { const [s] = p.steps.splice(from, 1); p.steps.splice(to, 0, s); });
+  },
+  updateStep(id, patch) {
+    commit((p) => {
+      const s = p.steps.find((x) => x.id === id);
+      if (!s) return;
+      for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete s[k]; else s[k] = v; }
+    });
+  },
+  changeType(id, type) {
+    commit((p) => {
+      const i = indexOfId(p.steps, id);
+      if (i < 0) return;
+      const old = p.steps[i];
+      const fresh = defaultStep(type, state.cell);
+      const keep = new Set((STEP_FIELDS[type] ?? []).map((f) => f.key));
+      const sameDirection = type.endsWith('DChg') === old.type.endsWith('DChg');
+      for (const k of keep) {
+        if (k === 'volt' && !sameDirection) continue;
+        if (old[k] !== undefined) fresh[k] = old[k];
+      }
+      fresh.id = old.id;
+      if (old.label) fresh.label = old.label;
+      if (old.safety) fresh.safety = { ...old.safety };
+      if (old.record) fresh.record = { ...old.record };
+      if (old.keep) fresh.keep = { ...old.keep, limit: undefined };
+      p.steps[i] = fresh;
+    });
+  },
+  deleteSelection() {
+    if (!B.selected.size) return;
+    const idx = selectedIndices();
+    commit((p) => {
+      // A loop whose start is deleted moves to the next surviving step in its block;
+      // a loop whose whole block is deleted goes too (inner loops come first, so an
+      // outer loop sees them already removed).
+      const gone = new Set(B.selected);
+      p.steps.forEach((s, ci) => {
+        if (s.type !== 'Cycle' || !gone.has(s.target) || gone.has(s.id)) return;
+        const from = indexOfId(p.steps, s.target);
+        const next = p.steps.slice(from, ci).find((x) => !gone.has(x.id));
+        if (next) s.target = next.id; else gone.add(s.id);
+      });
+      p.steps = p.steps.filter((x) => !gone.has(x.id));
+    });
+    const next = B.protocol.steps[Math.min(idx[0], B.protocol.steps.length - 1)];
+    selectIds(next ? [next.id] : []);
+  },
+  duplicateSelection() {
+    const idx = selectedIndices();
+    if (!idx.length) return;
+    let copies = [];
+    commit((p) => {
+      copies = duplicateSteps(idx.map((i) => p.steps[i]));
+      p.steps.splice(idx[idx.length - 1] + 1, 0, ...copies);
+    });
+    selectIds(copies.map((c) => c.id), copies[0]?.id);
+  },
+  wrapLoop(count) {
+    const idx = selectedIndices();
+    if (!isRange(idx)) return;
+    const loop = makeStep('Cycle', { target: B.protocol.steps[idx[0]].id, count });
+    commit((p) => { p.steps.splice(idx[idx.length - 1] + 1, 0, loop); });
+    selectIds([loop.id]);
+  },
+  undo() {
+    if (!B.undo.length) return;
+    B.redo.push(snapshot());
+    restore(B.undo.pop());
+  },
+  redo() {
+    if (!B.redo.length) return;
+    B.undo.push(snapshot());
+    restore(B.redo.pop());
+  },
+};
+
+// Parse an edited table field; returns { ok, value } (value undefined = clear).
+function parseField(key, text) {
+  const t = text.trim();
+  if (t === '') return { ok: true, value: undefined };
+  if (key === 'rate' || key === 'stopRate') {
+    const v = parseRate(t, state.cell.capacityAh);
+    return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Current: use 0.5, C/3, 1.5A or 150mA.' };
+  }
+  if (key === 'volt') {
+    const v = toNum(t.replace(/\s*v$/i, ''));
+    return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Voltage: a number in V, e.g. 4.2.' };
+  }
+  if (key === 'time') {
+    const v = parseDuration(t);
+    return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Time: e.g. 90s, 30m, 1h30m, 2d.' };
+  }
+  if (key === 'cap') {
+    const v = toNum(t.replace(/\s*%$/, ''));
+    return Number.isFinite(v) && v > 0 ? { ok: true, value: v / 100 } : { ok: false, msg: 'Capacity: percent of nominal, e.g. 10.' };
+  }
+  if (key === 'label') return { ok: true, value: t.slice(0, 40) };
+  if (key === 'count') {
+    const v = toNum(t);
+    return Number.isInteger(v) && v >= 1 ? { ok: true, value: v } : { ok: false, msg: 'Repeat count: a whole number ≥ 1.' };
+  }
+  return { ok: false, msg: 'Unknown field.' };
+}
+
+export function commitInput(input) {
+  const { id, key } = input.dataset;
+  if (input.value === input.dataset.orig) return;
+  const r = parseField(key, input.value);
+  if (!r.ok) {
+    toast(r.msg, 'error');
+    input.value = input.dataset.orig;
+    return;
+  }
+  input.dataset.orig = input.value; // so a re-render doesn't treat it as still being typed
+  actions.updateStep(id, { [key]: r.value });
+}
+
+export function updateCell(patch) {
+  const next = { ...state.cell, ...patch };
+  const bad = cellProblem(next);
+  if (bad) { toast(bad, 'error'); rerender(); return; }
+  if (JSON.stringify(next) === JSON.stringify(state.cell)) { rerender(); return; }
+  pushUndo();
+  state.cell = next;
+  save();
+  simulateBuild();
+  if (I.file) reinterpretInspect();
+  rerender();
+}
+
+// Start state of the view on screen: part of the protocol in Build, of the opened file in Inspect.
+export function setStart(patch) {
+  const v = state.tab;
+  const next = { ...startOf(v), ...patch };
+  if (v === 'build') { commit((p) => { p.start = next; }); return; }
+  if (!I.protocol) return;
+  I.protocol.start = next;
+  I.startGuessed = false;
+  simulateInspect();
+}

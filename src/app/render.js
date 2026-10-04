@@ -1,0 +1,226 @@
+// Drawing the app from state. render() is cheap to call: the step table is only
+// rebuilt when what it shows changed; a selection change just moves the highlight.
+
+import { FRESH_SOC } from '../core/cell.js';
+import { STEP_TYPES } from '../core/protocol.js';
+import { summarize } from '../core/lint.js';
+import { compressSim } from '../core/compress.js';
+import { fmtDuration, escapeHtml as esc } from '../core/format.js';
+import { renderTable, renderGlobalNotes, updateSelection, glyph } from '../ui/table.js';
+import { reasonText } from '../ui/describe.js';
+import {
+  state, B, I, viewState, startOf, simCell, snapshotKey, isRange,
+} from './state.js';
+import { $, charts, preserveEdit, setHtml } from './dom.js';
+import { renderFormPanel } from './formation.js';
+
+export function render() {
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
+  $('#view-build').hidden = state.tab !== 'build';
+  $('#view-inspect').hidden = state.tab !== 'inspect';
+  $('#actions-build').hidden = state.tab !== 'build';
+  $('#actions-inspect').hidden = state.tab !== 'inspect';
+  $('#btn-to-build').disabled = !I.file;
+  renderCellRow();
+  renderFormPanel();
+  const hasPause = B.protocol.steps.some((x) => x.type === 'Pause');
+  $('#export-mode').hidden = !hasPause || state.tab !== 'build';
+  $('#export-mode').value = B.protocol.exportMode === 'split' ? 'split' : 'single';
+  if (state.tab === 'build') renderView('build');
+  else {
+    $('#drop').classList.toggle('small', !!I.file);
+    $('#drop-error').textContent = I.error;
+    $('#inspect-body').hidden = !I.file;
+    if (I.file) renderView('inspect');
+  }
+}
+// Re-render after the current event, keeping focus and caret.
+export const rerender = () => setTimeout(() => preserveEdit(render));
+
+// SOC for display; below 0 % only happens for a fresh cell on its way up from 0 V.
+export function socText(soc) {
+  if (soc <= FRESH_SOC + 5e-4) return '0 V';
+  return `${Math.max(0, Math.round(soc * 100))} %`;
+}
+function socRangeText(sum) {
+  const [lo, hi] = sum.socRange;
+  const from = lo <= FRESH_SOC + 5e-4 ? 'from 0 V' : `SOC ${socText(lo)}`;
+  return `${from} – ${socText(hi)}`;
+}
+
+function countText(issues, extra = 0) {
+  const c = { error: 0, warn: extra, info: 0 };
+  for (const x of issues) c[x.severity] += 1;
+  if (!c.error && !c.warn && !c.info) return '<span class="ok">no issues</span>';
+  const part = (n, sev, word) => (n ? `<span class="cnt">${glyph(sev)}${n} ${word}${n === 1 ? '' : 's'}</span>` : '');
+  return part(c.error, 'error', 'error') + part(c.warn, 'warn', 'warning') + part(c.info, 'info', 'note');
+}
+
+function renderCellRow() {
+  const c = state.cell;
+  const editable = state.tab === 'build';
+  const p = editable ? B.protocol : I.protocol;
+  const set = (id, val) => { const n = $(id); if (n && document.activeElement !== n) { n.value = val; n.dataset.orig = val; } };
+  $('#c-chemistry').value = c.chemistry;
+  set('#c-capacityAh', +c.capacityAh.toFixed(4));
+  set('#c-vMin', c.vMin.toFixed(2));
+  set('#c-vMax', c.vMax.toFixed(2));
+  const st = startOf(state.tab);
+  set('#c-start', +(st.soc * 100).toFixed(1));
+  $('#c-start').disabled = !!st.empty || (state.tab === 'inspect' && !I.protocol);
+  $('#c-startEmpty').checked = !!st.empty;
+  $('#c-startEmpty').disabled = state.tab === 'inspect' && !I.protocol;
+  $('#start-note').textContent = state.tab === 'inspect' && I.protocol && I.startGuessed ? 'guessed' : '';
+  $('#start-note').title = 'Guessed from the first step of the file: a discharge starts at 100 %, a charge with lower voltage protection off starts at 0 V.';
+  set('#c-maxChargeC', +c.maxChargeC.toFixed(3));
+  set('#c-maxDischargeC', +c.maxDischargeC.toFixed(3));
+  set('#c-r0', +(c.r0 * 1000).toFixed(2));
+  set('#c-r1', +(c.r1 * 1000).toFixed(2));
+  set('#c-tau', +c.tau.toFixed(1));
+  const sf = p?.safety ?? {};
+  const perStep = p?.steps.some((s) => s.safety);
+  const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '');
+  set('#s-vLower', fmt(sf.vLower, 2));
+  set('#s-vUpper', fmt(sf.vUpper, 2));
+  set('#s-cUpper', Number.isFinite(sf.cUpper) ? String(+sf.cUpper.toFixed(3)) : '');
+  for (const id of ['#s-vLower', '#s-vUpper', '#s-cUpper']) $(id).disabled = !editable;
+  $('#safety-note').textContent = !editable && p ? (perStep ? 'from file, per step' : 'from file') : '';
+  const flagged = (viewState(state.tab).issues ?? []).some((x) => x.code === 'safety-at-target' && x.stepIndex == null);
+  $('#s-vUpper').classList.toggle('bad-box', flagged);
+  $('#morerow').hidden = !state.showModel;
+  $('#btn-model').textContent = state.showModel ? 'Model ▴' : 'Model ▾';
+  $('#record-fields').hidden = !editable;
+  set('#r-time', Number.isFinite(B.protocol.record?.time) ? String(B.protocol.record.time) : '');
+  set('#r-volt', Number.isFinite(B.protocol.record?.volt) ? String(B.protocol.record.volt) : '');
+}
+
+function renderStatus(v, S, sum, fileWarn) {
+  const p = S.protocol;
+  const editable = v === 'build';
+  const lead = editable
+    ? `<input class="name" id="proto-name" value="${esc(p.name)}" data-orig="${esc(p.name)}" aria-label="Protocol name" spellcheck="false" style="width:${Math.min(40, Math.max(8, p.name.length + 2))}ch">
+       <input class="remark" id="proto-remark" value="${esc(p.remark ?? '')}" data-orig="${esc(p.remark ?? '')}" placeholder="remark (written to the file)" aria-label="Remark" spellcheck="false">`
+    : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted filemeta" title="${esc(I.file.meta.remark ?? '')}">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
+  // after an edit the last result is for the previous protocol until the new one arrives
+  const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), state.options);
+  const sumHtml = sum && !stale
+    ? `<span class="muted"${S.sim.stopped === 'budget' ? ' title="Too long to simulate completely: this is how far the simulation got."' : ''}>${S.sim.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
+    : (p.steps.length ? `<span class="muted">${S.issues.some((x) => x.code === 'sim-failed') ? 'simulation failed' : 'simulating…'}</span><span class="sep">·</span>` : '');
+  setHtml($(`#status-${v}`), `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
+    <span class="grow"></span>
+    <label class="check"><input type="checkbox" id="opt-safety-${v}"${state.options.ignoreSafety ? ' checked' : ''}> Run past safety trips</label>
+    ${editable ? `<button class="link" id="btn-undo"${B.undo.length ? '' : ' disabled'}>Undo</button><button class="link" id="btn-redo"${B.redo.length ? '' : ' disabled'}>Redo</button>` : ''}`);
+}
+
+function renderSelbar(v, S, idx) {
+  const selbar = $(`#selbar-${v}`);
+  if (v !== 'build' || idx.length < 2) { selbar.hidden = true; return; }
+  selbar.hidden = false;
+  const range = isRange(idx);
+  setHtml(selbar, `${range ? `Steps ${idx[0] + 1}–${idx[idx.length - 1] + 1} selected` : `Steps ${idx.map((i) => i + 1).join(', ')} selected`}
+    <span class="sep">·</span> Repeat × <input class="box" id="wrap-count" value="${esc(B.wrapCount)}" data-orig="${esc(B.wrapCount)}" aria-label="Repeat count"${range ? '' : ' disabled'}> <button class="btn" id="btn-wrap"${range ? '' : ' disabled title="A loop repeats a continuous block: select a range with Shift"'}>Wrap in loop</button>
+    <span class="sep">·</span><button class="link" data-bulk="dup">Duplicate</button><button class="link" data-bulk="del">Delete</button>`);
+}
+
+function renderView(v) {
+  const S = viewState(v);
+  const p = S.protocol;
+  if (!p) return;
+  const editable = v === 'build';
+  const fileWarn = v === 'inspect' ? (I.file?.warnings ?? []).map((w) => ({ severity: 'warn', code: 'file', message: w })) : [];
+  const idx = p.steps.map((s, i) => (S.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
+
+  renderStatus(v, S, summarize(S.sim), fileWarn);
+  renderSelbar(v, S, idx);
+  renderGlobalNotes($(`#gnotes-${v}`), S.issues, fileWarn);
+
+  // The table only depends on these; if none changed, only the selection did.
+  const key = [p, S.version ?? 0, S.sim, S.issues, state.cell, I.file];
+  const tableEl = $(`#table-${v}`);
+  if (S.tableKey && key.every((x, k) => x === S.tableKey[k])) updateSelection(tableEl, p.steps, S.selected);
+  else {
+    renderTable(tableEl, { protocol: p, sim: S.sim, issues: S.issues, selected: S.selected, cell: state.cell, editable, file: editable ? null : I.file });
+    S.tableKey = key;
+  }
+
+  // charts
+  const runChart = charts[v].run;
+  // Compressed: each loop shows its first 2 runs (cached per simulation).
+  if (S.sim && S.compressedFor !== S.sim) { S.compressed = compressSim(S.sim, p.steps, 2); S.compressedFor = S.sim; }
+  const z = state.compress && S.compressed ? S.compressed : null;
+  // notes moved onto the compressed time axis (cached, so the chart sees the same array)
+  if (z && (S.zIssuesFor?.[0] !== S.issues || S.zIssuesFor[1] !== z)) {
+    S.zIssues = S.issues.map((x) => (Number.isFinite(x.t) ? { ...x, t: z.mapT(x.t) ?? NaN } : x));
+    S.zIssuesFor = [S.issues, z];
+  }
+  const issues = z ? S.zIssues : S.issues;
+  if (runChart.data?.sim && (runChart.data.sim === S.compressed) !== !!z) runChart.fitted = true; // mode switched: refit
+  document.querySelectorAll(`[data-mode][data-view="${v}"]`).forEach((b) => {
+    b.classList.toggle('on', (b.dataset.mode === 'compressed') === !!z);
+    b.disabled = b.dataset.mode === 'compressed' && !S.compressed;
+  });
+  runChart.set({
+    sim: z ?? S.sim, steps: p.steps, rev: S.version, cell: state.cell, safety: p.safety, issues, selected: idx,
+    empty: !p.steps.length ? 'Add a step to see the protocol on a time axis.'
+      : S.sim ? 'The run stops at t = 0 — see the notes above.' : 'Simulating…',
+  });
+  renderRunInfo(v);
+  renderDetail(v, idx);
+}
+
+export function renderRunInfo(v) {
+  const S = viewState(v);
+  const ch = charts[v].run;
+  const dur = S.sim?.duration;
+  const el = $(`#runinfo-${v}`);
+  if (!dur || !ch.view) { el.textContent = ''; return; }
+  const [a, b] = ch.view;
+  const z = ch.data?.sim?.tReal ? ch.data.sim : null;
+  if (z) {
+    const skipped = z.breaks.reduce((n, x) => n + x.runs, 0);
+    const long = z.breaks.some((x) => x.kind === 'time');
+    const cut = `loops show 2 runs${skipped ? ` (${skipped} cut)` : ''}${long ? ' · long steps shortened' : ''}`;
+    el.textContent = a <= 0 && b >= z.duration ? `${cut} · real time ${fmtDuration(z.realDuration)}`
+      : `${fmtDuration(z.realT(a), { parts: 3 })} – ${fmtDuration(z.realT(b), { parts: 3 })} of ${fmtDuration(z.realDuration)} · ${cut}`;
+    return;
+  }
+  el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a, { parts: 3 })} – ${fmtDuration(b, { parts: 3 })} of ${fmtDuration(dur)}`;
+}
+
+export function renderDetail(v, selIdx) {
+  const S = viewState(v);
+  const p = S.protocol;
+  const head = $(`#stephead-${v}`);
+  const cap = $(`#stepcap-${v}`);
+  const ch = charts[v].detail;
+  const i = selIdx.length ? selIdx[0] : -1;
+  const step = p.steps[i];
+  const runs = S.sim ? S.sim.execs.filter((e) => e.stepIndex === i) : [];
+  const label = step ? `<b>Step ${i + 1}</b><span class="muted">${esc(STEP_TYPES[step.type]?.label ?? step.type)}${step.label ? ` · ${esc(step.label)}` : ''}</span>` : '<b>Step</b>';
+  let msg = '';
+  if (!step) msg = 'Select a step to see its run up close.';
+  else if (step.type === 'Cycle') msg = 'A loop has no run of its own — select a step inside it.';
+  else if (!S.sim) msg = 'Simulating…';
+  else if (!runs.length) msg = 'This step never runs in the simulation.';
+  if (msg) {
+    setHtml(head, label);
+    cap.textContent = '';
+    ch.set({ sim: null, steps: p.steps, cell: state.cell, safety: p.safety, issues: [], selected: [], empty: msg });
+    return;
+  }
+  S.detailPass = Math.min(Math.max(1, S.detailPass), runs.length);
+  const ex = runs[S.detailPass - 1];
+  const nav = runs.length > 1
+    ? `<span class="pager"><button class="link" data-pass="-1" data-view="${v}"${S.detailPass > 1 ? '' : ' disabled'}>‹</button> run ${S.detailPass} of ${runs.length} <button class="link" data-pass="1" data-view="${v}"${S.detailPass < runs.length ? '' : ' disabled'}>›</button></span>`
+    : '<span class="muted">run 1 of 1</span>';
+  setHtml(head, `${label}<span class="grow"></span>${nav}`);
+  const d = ex.t1 - ex.t0;
+  const pad = Math.max(d * 0.08, 30);
+  ch.set({
+    sim: S.sim, steps: p.steps, rev: S.version, cell: state.cell, safety: p.safety, issues: S.issues, selected: [i],
+    view: [Math.max(0, ex.t0 - pad), Math.min(S.sim.duration, ex.t1 + pad)], focusStep: i,
+  });
+  const ah = Math.abs(ex.socEnd - ex.socStart) * state.cell.capacityAh;
+  cap.innerHTML = `<b>${fmtDuration(d, { precise: true })}</b> · ended by <b class="${ex.reason.startsWith('safety') || ex.reason === 'runaway' ? 'bad' : ''}">${esc(reasonText(ex.reason))}</b> at ${ex.vEnd.toFixed(3)} V
+    · SOC ${socText(ex.socStart)} → ${socText(ex.socEnd)} · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
+}

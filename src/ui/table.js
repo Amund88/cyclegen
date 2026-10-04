@@ -205,7 +205,7 @@ export function renderTable(el, ctx) {
   if (editable) {
     const selIdx = steps.map((s, i) => (ctx.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
     const where = selIdx.length ? `after step ${selIdx[selIdx.length - 1] + 1}` : 'at end';
-    html += `<tr class="add"><td colspan="3"></td><td colspan="${nCols - 3}">Add ${where}:
+    html += `<tr class="add"><td colspan="3"></td><td colspan="${nCols - 3}">Add <span class="addwhere">${where}</span>:
       ${ADD_TYPES.map((t) => `<button data-add="${t}">${t === 'Cycle' ? 'Repeat' : esc(STEP_TYPES[t].label)}</button>`).join('<span class="sep">·</span>')}</td></tr>`;
   }
   if (!steps.length && !editable) html += `<tr><td colspan="${nCols}" class="muted empty">No steps.</td></tr>`;
@@ -221,3 +221,15 @@ export function renderGlobalNotes(el, issues, extra = []) {
 }
 
 export { glyph };
+
+// Selection only changes row highlighting and where "Add" inserts: update those in
+// place instead of rebuilding the table (which would also drop focus and caret).
+export function updateSelection(el, steps, selected) {
+  for (const tr of el.querySelectorAll('tr[data-id]')) tr.classList.toggle('selected', selected.has(tr.dataset.id));
+  const where = el.querySelector('.addwhere');
+  if (where) {
+    let last = -1;
+    steps.forEach((s, i) => { if (selected.has(s.id)) last = i; });
+    where.textContent = last >= 0 ? `after step ${last + 1}` : 'at end';
+  }
+}

@@ -66,28 +66,48 @@ const UNDER_SLOPE = 10;  // V per unit SOC below 0 V (cell reversal)
 export const FRESH_SOC = -0.02;
 export const startSoc = (cell) => (cell.startEmpty ? FRESH_SOC : cell.initialSoc);
 
-export function ocv(cell, soc) {
+// OCV as a function of SOC for one cell. The table is resampled once onto a dense
+// grid (every table breakpoint lies on it, so the curve is the same piecewise-linear
+// one) and rescaled to the cell's window, so the simulator's inner loop is an index
+// and a lerp instead of a search.
+const GRID = 1000;
+let last = null; // { chemistry, vMin, vMax, fn } of the last cell asked for
+export function ocvFor(cell) {
+  if (last && last.chemistry === cell.chemistry && last.vMin === cell.vMin && last.vMax === cell.vMax) return last.fn;
   const table = CHEMISTRIES[cell.chemistry]?.ocv ?? CHEMISTRIES.NMC.ocv;
-  if (soc >= 1) return cell.vMax + (soc - 1) * OVER_SLOPE;
-  if (soc <= 0) {
-    if (soc >= FRESH_SOC) return cell.vMin * (1 - soc / FRESH_SOC); // 0 V at FRESH_SOC → vMin at 0
-    return (soc - FRESH_SOC) * UNDER_SLOPE;
-  }
-  let lo = 0;
-  let hi = table.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (table[mid][0] <= soc) lo = mid; else hi = mid;
-  }
-  const [s0, v0] = table[lo];
-  const [s1, v1] = table[hi];
-  const raw = v0 + ((soc - s0) / (s1 - s0)) * (v1 - v0);
   const tMin = table[0][1];
   const tMax = table[table.length - 1][1];
-  return cell.vMin + ((raw - tMin) / (tMax - tMin)) * (cell.vMax - cell.vMin);
+  const { vMin, vMax } = cell;
+  const dense = new Float64Array(GRID + 1);
+  let j = 0;
+  for (let k = 0; k <= GRID; k += 1) {
+    const soc = k / GRID;
+    while (j < table.length - 2 && table[j + 1][0] <= soc) j += 1;
+    const [s0, v0] = table[j];
+    const [s1, v1] = table[j + 1];
+    const raw = v0 + ((soc - s0) / (s1 - s0)) * (v1 - v0);
+    dense[k] = vMin + ((raw - tMin) / (tMax - tMin)) * (vMax - vMin);
+  }
+  const fn = (soc) => {
+    if (soc >= 1) return vMax + (soc - 1) * OVER_SLOPE;
+    if (soc <= 0) {
+      if (soc >= FRESH_SOC) return vMin * (1 - soc / FRESH_SOC); // 0 V at FRESH_SOC → vMin at 0
+      return (soc - FRESH_SOC) * UNDER_SLOPE;
+    }
+    const x = soc * GRID;
+    const k = Math.floor(x);
+    return dense[k] + (x - k) * (dense[k + 1] - dense[k]);
+  };
+  last = { chemistry: cell.chemistry, vMin, vMax, fn };
+  return fn;
+}
+
+export function ocv(cell, soc) {
+  return ocvFor(cell)(soc);
 }
 
 export function ocvSlope(cell, soc) {
+  const f = ocvFor(cell);
   const h = 1e-3;
-  return (ocv(cell, soc + h) - ocv(cell, soc - h)) / (2 * h);
+  return (f(soc + h) - f(soc - h)) / (2 * h);
 }

@@ -58,11 +58,26 @@ export class TimeChart {
     this.cross = el.querySelector('.tc-cross');
     this.tip = el.querySelector('.tc-tip');
     this.bind();
-    new ResizeObserver(() => this.render()).observe(el);
+    // Width comes from the observer: reading clientWidth while rendering would force a
+    // layout of the whole page (the step table) on every redraw.
+    this.width = 0;
+    new ResizeObserver((entries) => {
+      const w = Math.round(entries[entries.length - 1].contentRect.width);
+      if (w === this.width) return;
+      this.width = w;
+      this.render();
+    }).observe(el);
+  }
+
+  // Redraw at most once per frame (wheel and drag fire faster than that).
+  requestRender() {
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => { this.raf = null; this.render(); });
   }
 
   // data: { sim, steps, cell, safety, issues, selected: number[], view?: [a, b], empty?: string }
   set(data) {
+    if (this.unchanged(data)) { this.data = data; return; }
     const prev = this.data?.sim;
     this.data = data;
     const dur = data.sim?.duration ?? 0;
@@ -77,6 +92,15 @@ export class TimeChart {
     if (data.sim !== prev) this.cache = null;
     this.fitted = !this.view || (this.view[0] <= 0 && this.view[1] >= dur);
     this.render();
+  }
+
+  // Same inputs as the last set(): nothing to redraw.
+  unchanged(data) {
+    const d = this.data;
+    if (!d) return false;
+    const same = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, k) => x === b[k]));
+    return ['sim', 'steps', 'rev', 'cell', 'safety', 'issues', 'empty', 'focusStep'].every((k) => d[k] === data[k])
+      && same(d.selected ?? [], data.selected ?? []) && same(d.view, data.view);
   }
 
   fit() {
@@ -95,12 +119,12 @@ export class TimeChart {
     if (hi - lo < 2) { const m = (lo + hi) / 2; lo = Math.max(0, m - 1); hi = Math.min(dur, m + 1); }
     this.view = [lo, hi];
     this.fitted = lo <= 0 && hi >= dur;
-    this.render();
+    this.requestRender();
     this.opts.onView?.(this.view);
   }
 
   geom() {
-    const W = Math.max(320, this.el.clientWidth || 800);
+    const W = Math.max(320, this.width || this.el.clientWidth || 800);
     const { vH, cH } = this.opts;
     // room for loop brackets above the plot in the compressed view
     const levels = this.data?.sim?.loops?.length ? Math.max(...this.data.sim.loops.map((l) => l.depth)) + 1 : 0;
@@ -150,6 +174,7 @@ export class TimeChart {
   }
 
   render() {
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = null; }
     const d = this.data;
     if (!d?.sim || !(d.sim.duration > 0) || !this.view) {
       this.plot.innerHTML = `<div class="tc-empty">${esc(d?.empty ?? 'Nothing to plot yet.')}</div>`;
@@ -233,8 +258,13 @@ export class TimeChart {
 
     // series
     P.push(`<g clip-path="url(#${this.clipId()})">`);
-    P.push(`<polyline points="${this.series(sim.v, yV, g)}" class="tc-v"/>`);
-    P.push(`<polyline points="${this.series(sim.c, yC, g)}" class="tc-c"/>`);
+    // Selection changes redraw the chart but not the traces: reuse them.
+    const key = `${ta}|${tb}|${g.pw}|${v0}|${v1}|${dom.cLim}|${g.vTop}`;
+    if (this.lines?.sim !== sim || this.lines.key !== key) {
+      this.lines = { sim, key, v: this.series(sim.v, yV, g), c: this.series(sim.c, yC, g) };
+    }
+    P.push(`<polyline points="${this.lines.v}" class="tc-v"/>`);
+    P.push(`<polyline points="${this.lines.c}" class="tc-c"/>`);
 
     // moments where something goes wrong
     for (const iss of d.issues ?? []) {
@@ -430,7 +460,7 @@ export class TimeChart {
           const a = Math.min(Math.max(0, drag.view[0] - (dx / this.g.pw) * span), dur - span);
           this.view = [a, a + span];
           this.fitted = false;
-          this.render();
+          this.requestRender();
         }
       }
       this.hover(p);

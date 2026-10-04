@@ -1,0 +1,63 @@
+// The formation template panel (Load example → Formation…).
+
+import { precharge0VTarget } from '../core/examples.js';
+import { fmtRate, escapeHtml as esc, toNum } from '../core/format.js';
+import { parseRate } from '../ui/describe.js';
+import { state } from './state.js';
+import { $ } from './dom.js';
+
+const FP_FIELDS = [
+  ['wettingH', 'num'], ['zeroRate', 'rate'], ['zeroVolt', 'num'], ['preRate', 'rate'], ['prePct', 'num'], ['formRate', 'rate'], ['formStop', 'rate'],
+  ['agingD', 'num'], ['agingSocPct', 'num'], ['degasH', 'num'], ['checkCycles', 'int'], ['checkRate', 'rate'], ['storeSocPct', 'num'],
+];
+
+export function renderFormPanel() {
+  const el = $('#formpanel');
+  el.hidden = !(state.showFormation && state.tab === 'build');
+  // Build the form once per opening (and on a voltage-window change); never wipe what is being typed.
+  const key = `${state.cell.vMin}|${state.cell.vMax}`;
+  if (el.hidden) { el.dataset.built = ''; return; }
+  if (el.dataset.built === key) return;
+  el.dataset.built = key;
+  const f = state.formation;
+  const box = (k, w = 52) => {
+    const kind = FP_FIELDS.find(([key]) => key === k)[1];
+    const raw = k === 'zeroVolt' && f[k] == null ? precharge0VTarget(state.cell) : f[k];
+    const val = kind === 'rate' ? fmtRate(raw) : String(raw);
+    return `<input class="box" id="fp-${k}" value="${esc(val)}" style="width:${w}px">`;
+  };
+  el.innerHTML = `
+    <div class="fp-title"><b>Formation</b><span class="faint">Creates a new protocol; the current one can be restored with Undo.</span></div>
+    <div class="fp-grid">
+      <span>Wetting rest</span><span>${box('wettingH')} <i>h</i></span>
+      <span>Precharge</span><span><label class="check"><input type="checkbox" id="fp-zeroV"${f.zeroV ? ' checked' : ''}> from 0 V at</label> ${box('zeroRate')} <i>until</i> ${box('zeroVolt')} <i>V — lower voltage protection off until then</i></span>
+      <span>Initial charge</span><span>${box('preRate')} <i>for the first</i> ${box('prePct')} <i>% of capacity (0 = skip)</i></span>
+      <span>Formation charge</span><span>${box('formRate')} <i>to ${state.cell.vMax.toFixed(2)} V, CV until</i> ${box('formStop')}</span>
+      <span>Aging</span><span>${box('agingD')} <i>days at</i> ${box('agingSocPct')} <i>% SOC</i></span>
+      <span>Degassing</span><span><label class="check"><input type="checkbox" id="fp-degas"${f.degas ? ' checked' : ''}> after aging, off the tester for</label> ${box('degasH')} <i>h — the test stops there; restart the file from the next step</i></span>
+      <span>Capacity check</span><span>${box('checkCycles')} <i>cycles at</i> ${box('checkRate')}</span>
+      <span>Leave cell at</span><span>${box('storeSocPct')} <i>% SOC</i></span>
+    </div>
+    <div class="fp-actions"><button class="btn primary" id="fp-create">Create formation</button><button class="btn" id="fp-cancel">Cancel</button>
+      <span class="faint small">Aging temperature is set on the chamber; it is not part of the Neware file.</span></div>`;
+}
+
+// The panel's values as formation options, or { error } with the bad field focused.
+export function readFormPanel() {
+  const out = { degas: $('#fp-degas').checked, zeroV: $('#fp-zeroV').checked };
+  for (const [k, kind] of FP_FIELDS) {
+    const t = $(`#fp-${k}`).value.trim();
+    const v = kind === 'rate' ? parseRate(t, state.cell.capacityAh) : toNum(t);
+    const bad = kind === 'rate' ? !(v > 0) : kind === 'int' ? !(Number.isInteger(v) && v >= 0) : !(Number.isFinite(v) && v >= 0);
+    const pct = /Pct$/.test(k) && v > 100;
+    if (t === '' || bad || pct) { $(`#fp-${k}`).focus(); return { error: `Check “${$(`#fp-${k}`).closest('.fp-grid > span')?.previousElementSibling?.textContent ?? k}”.` }; }
+    out[k] = v;
+  }
+  if (out.zeroV && !(out.zeroVolt > 0 && out.zeroVolt < state.cell.vMax)) {
+    $('#fp-zeroVolt').focus();
+    return { error: `Precharge voltage must be between 0 and ${state.cell.vMax} V.` };
+  }
+  // Keep "auto" (30 % into the window) so it follows a later chemistry change.
+  if (Math.abs(out.zeroVolt - precharge0VTarget(state.cell)) < 1e-9) out.zeroVolt = null;
+  return { options: out };
+}

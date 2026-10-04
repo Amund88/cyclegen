@@ -130,7 +130,8 @@ Still to confirm against BTS itself:
 src/core/      cell model, protocol model, simulator, checks, examples (no DOM)
 src/neware/    Neware XML read/write
 src/ui/        step table, time chart (SVG), labels
-src/main.js    app state, undo, persistence, wiring
+src/app/       the app: state + persistence, render, edits + undo, simulation, files, events
+src/main.js    entry point: layout, charts, boot
 tests/         vitest: simulator, checks, Neware round-trip, parsing
 reference/     original Python writer, kept for unit provenance
 ```
