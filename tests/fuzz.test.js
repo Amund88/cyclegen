@@ -45,7 +45,8 @@ describe('fuzz: invariants on random protocols', () => {
       for (const e of sim.execs) {
         expect(e.reason).toBeTruthy();
         let q = 0;
-        for (let j = e.sampleStart + 1; j < e.sampleEnd; j += 1) q += (sim.c[j] * (sim.t[j] - sim.t[j - 1])) / 3600;
+        // the current is linear between samples (constant in CC, a ramp in a CV taper)
+        for (let j = e.sampleStart + 1; j < e.sampleEnd; j += 1) q += (((sim.c[j] + sim.c[j - 1]) / 2) * (sim.t[j] - sim.t[j - 1])) / 3600;
         expect(Math.abs(q - (e.socEnd - e.socStart))).toBeLessThan(1e-4); // charge conserved
       }
       for (const x of lint(p, cell, sim)) expect(x.message).not.toMatch(/undefined|NaN/);

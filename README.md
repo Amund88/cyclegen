@@ -91,9 +91,13 @@ From the simulated run:
 
 OCV(SOC) curve per chemistry (rescaled so 0–100 % SOC spans the cell's min–max voltage), a series resistance
 and one RC pair, with resistances given as overpotential per C (defaults ≈ 50 mΩ for 3 Ah: R₀ 50 mV/C, R₁ 100 mV/C,
-τ 900 s, so a C/2 CC-CV spends ~20 min in CV). CV phases are solved implicitly. Each step runs
+τ 900 s, so a C/2 CC-CV spends ~20 min in CV). CV phases are solved implicitly, with the current varying linearly within
+each step and the step size following how fast the current changes. Each step runs
 with adaptive time steps and ends exactly on the limit that fires. Loops follow Neware semantics: a Cycle step
 with count *N* runs its block *N* times in total, and inner loop counters reset when the loop exits.
+
+`tools/oracle/` holds an independent reference simulator (Python, fixed time step, written from this description
+rather than from the code); `node tools/oracle/compare.mjs` checks the app against it on random protocols.
 
 It is meant for timing, ordering and end conditions — not for predicting capacity or fitting data. Every result
 depends on the assumed starting SOC, which is in the side panel.

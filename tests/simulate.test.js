@@ -198,3 +198,22 @@ describe('compressed view', () => {
     expect(compressSim(simulate(q, cell), q.steps, 2)).toBeNull();
   });
 });
+
+// Reference values from an independent fixed-step simulator (written separately, in
+// Python, converged at dt = 0.01-0.05 s): the app must match it, not its own past output.
+describe('CV accuracy against an independent reference', () => {
+  const cases = [
+    ['C/2 CC-CV to 4.2 V from 30 %', { ...defaultCell('NMC'), initialSoc: 0.3 }, makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 }), 5804.9],
+    ['2C CC-CV discharge, stiff LFP cell', { ...defaultCell('LFP'), initialSoc: 1, r0: 0.2, r1: 0, tau: 10 }, makeStep('CCCV_DChg', { rate: 2, volt: 3.6, stopRate: 0.05, time: 600 }), 136.3],
+    ['CV at the OCV kink, very low R0', { ...defaultCell('NMC'), initialSoc: 0, r0: 0.01, r1: 0.1, tau: 3000 }, makeStep('CV_Chg', { rate: 0.05, volt: 3.35, stopRate: 0.02 }), 2122.9],
+    ['CV current collapsing within one step', { ...defaultCell('LFP'), initialSoc: 0.7, r0: 0.01, r1: 0.3, tau: 900 }, makeStep('CV_Chg', { rate: 2, volt: 3.6, stopRate: 0.3, cap: 0.3 }), 541.2],
+  ];
+  for (const [name, c, step, ref] of cases) {
+    it(name, () => {
+      const sim = simulate({ ...emptyProtocol(), steps: [step], safety: {} }, c);
+      const d = sim.execs[0].t1 - sim.execs[0].t0;
+      expect(sim.execs[0].reason).toBe('current');
+      expect(Math.abs(d - ref) / ref).toBeLessThan(0.003);
+    });
+  }
+});

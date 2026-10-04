@@ -23,6 +23,7 @@ export const SIM_LIMITS = {
 
 const CV_DEFAULT_LIMIT = 10; // C, stands in for "channel max" when a CV step has no current limit
 const RUNAWAY_SOC = 0.3;     // stop simulating once SOC is 30 % outside [0, 1]
+const CV_STEP = 0.05;        // max relative change of the CV current per step (accuracy of the taper)
 
 export function simulate(protocol, cell, options = {}) {
   const lim = { ...SIM_LIMITS, ...options };
@@ -104,20 +105,38 @@ export function simulate(protocol, cell, options = {}) {
     if (mode === 'cc' && !hasVolt && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
     if (mode === 'cv' && !hasStop && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
 
-    const currentFor = (s, h) => {
+    // Over an interval of length h the current goes linearly from a (its value at the
+    // start) to b. For CC and rest a = b; in a CV taper this is second-order accurate,
+    // where holding the end current over the whole interval made tapers run long.
+    // q is the RC response factor for a linear current ramp.
+    const rcQ = (h, e) => (h > 1e-9 * tau ? (tau / h) * (1 - e) : 1);
+    const currentFor = (s, h, a = 0) => {
       if (mode === 'rest') return 0;
       if (mode === 'cc') return sign * rateLim;
-      // CV: solve V(t+h) = Vhold implicitly (OCV linearised over the interval) so
-      // stiff OCV regions don't oscillate; then clamp to the current limit.
+      // CV: solve V(t+h) = Vhold for b (OCV linearised over the interval, implicit so
+      // stiff OCV regions don't oscillate); then clamp to the current limit.
       const e = Math.exp(-h / tau);
-      const k = Math.max(ocvSlope(s.soc), 0);
-      let i = (step.volt - ocv(s.soc) - s.vrc * e) / (cell.r0 + (k * h) / 3600 + cell.r1 * (1 - e));
-      i = chg ? Math.min(Math.max(i, 0), rateLim) : Math.max(Math.min(i, 0), -rateLim);
+      const q = rcQ(h, e);
+      const o0 = ocv(s.soc);
+      const solve = (k) => {
+        const known = o0 + (k * a * h) / 7200 + s.vrc * e + cell.r1 * a * (q - e);
+        const x = (step.volt - known) / (cell.r0 + (k * h) / 7200 + cell.r1 * (1 - q));
+        return chg ? Math.min(Math.max(x, 0), rateLim) : Math.max(Math.min(x, 0), -rateLim);
+      };
+      let i = solve(Math.max(ocvSlope(s.soc), 0));
+      // Re-solve with the OCV's actual slope over the interval (secant): the slope at
+      // the start is wrong across a kink, which matters when R0 is small.
+      for (let it = 0; it < 2 && h > 0; it += 1) {
+        const ds = ((a + i) / 2) * (h / 3600);
+        if (Math.abs(ds) < 1e-12) break;
+        i = solve(Math.max((ocv(s.soc + ds) - o0) / ds, 0));
+      }
       return i;
     };
-    const advance = (s, i, h) => {
+    const advance = (s, a, b, h) => {
       const e = Math.exp(-h / tau);
-      return { t: s.t + h, soc: s.soc + (i * h) / 3600, vrc: i * cell.r1 + (s.vrc - i * cell.r1) * e };
+      const q = rcQ(h, e);
+      return { t: s.t + h, soc: s.soc + ((a + b) / 2) * (h / 3600), vrc: cell.r1 * b - cell.r1 * (b - a) * q + (s.vrc - cell.r1 * a) * e };
     };
 
     // End conditions as g(state) >= 0. Ordered by priority when several fire together.
@@ -171,16 +190,28 @@ export function simulate(protocol, cell, options = {}) {
         dtMax = Math.min(60, (18 * f) / rate, (36 * f) / (slope * rate));
       }
       let h = Math.min(dt, dtMax, tEnd - st.t);
-      const toEnd = h === tEnd - st.t;
+      let toEnd = h === tEnd - st.t;
       if (mode === 'cc' && capLim < Infinity) {
         h = Math.min(h, Math.max(((capLim - Math.abs(st.soc - soc0)) * 3600) / rateLim, 1e-3));
       }
       dt = Math.min(dt * 1.5, dtMax);
 
+      const iPrev = i;
+      const vBefore = V[n - 1];
       const prev = { ...st };
       const gPrev = ev.g;
-      i = currentFor(prev, h);
-      let next = advance(prev, i, h);
+      i = currentFor(prev, h, iPrev);
+      // CV: a step over which the current changes a lot (e.g. the moment a stiff cell
+      // reaches the hold voltage) is retried shorter rather than accepted.
+      while (mode === 'cv' && h > 0.5) {
+        const r = Math.abs(i - iPrev) / Math.max(Math.abs(iPrev), step.stopRate || 0, 1e-3);
+        if (r <= 4 * CV_STEP) break;
+        h = Math.max(0.5, h * Math.min(0.5, (2 * CV_STEP) / r));
+        toEnd = false;
+        dt = h;
+        i = currentFor(prev, h, iPrev);
+      }
+      let next = advance(prev, iPrev, i, h);
       ev = evalAll(next, i);
 
       // Find the earliest condition crossing inside this interval and land on it.
@@ -199,12 +230,12 @@ export function simulate(protocol, cell, options = {}) {
         let hi = h;
         for (let it = 0; it < 30 && hi - lo > 1e-3; it += 1) {
           const mid = it === 0 ? Math.max(h * frac, 1e-6) : (lo + hi) / 2;
-          const im = currentFor(prev, mid);
-          const sm = advance(prev, im, mid);
+          const im = currentFor(prev, mid, iPrev);
+          const sm = advance(prev, iPrev, im, mid);
           if (g(sm, vTerm(sm.soc, im, sm.vrc), im) >= 0) hi = mid; else lo = mid;
         }
-        i = currentFor(prev, hi);
-        next = advance(prev, i, hi);
+        i = currentFor(prev, hi, iPrev);
+        next = advance(prev, iPrev, i, hi);
         ev = evalAll(next, i);
       }
 
@@ -214,6 +245,19 @@ export function simulate(protocol, cell, options = {}) {
 
       throughput += Math.abs(next.soc - prev.soc);
       Object.assign(st, next);
+      // CV taper: the current is held constant over each interval, so let it change
+      // only ~2 % per step; a fixed bound let the taper run long (checked against an
+      // independent fine-step simulation).
+      if (mode === 'cv') {
+        const r = Math.abs(i - iPrev) / Math.max(Math.abs(iPrev), step.stopRate || 0, 1e-3);
+        if (r > 0) dt = Math.min(dt, Math.max(0.5, (next.t - prev.t) * Math.min(1.5, CV_STEP / r)));
+        // Still at the current limit (the CC part): approach the hold voltage in
+        // shrinking steps so the switch to the taper isn't smeared over a long step.
+        if (Math.abs(i) >= rateLim - 1e-12) {
+          const speed = Math.abs(ev.v - vBefore) / (next.t - prev.t);
+          if (speed > 0) dt = Math.min(dt, Math.max(0.5, (0.5 * Math.abs(step.volt - ev.v)) / speed));
+        }
+      }
       if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
       exec.peakSoc = Math.max(exec.peakSoc, st.soc);
       exec.minSoc = Math.min(exec.minSoc, st.soc);

@@ -114,7 +114,12 @@ export function lint(protocol, cell, sim) {
     if (next < 0) {
       add('warn', 'pause-last', `${label(pi)}: nothing runs after ${what}.`, { stepIndex: pi });
     } else if (protocol.exportMode === 'split') {
-      add('info', 'pause-split', `Off tester: ${what}. Export splits here — part ${k + 1} ends, part ${k + 2} starts at step ${next + 1}. Start part ${k + 2} on the same channel afterwards.`, { stepIndex: pi });
+      // number the files as the export does: only stretches with steps become files
+      const before = steps.slice(0, pi).some((s) => s.type !== 'Pause');
+      const partsBefore = steps.slice(0, pi).filter((s, j) => s.type !== 'Pause' && (j === 0 || steps[j - 1].type === 'Pause')).length;
+      add('info', 'pause-split', before
+        ? `Off tester: ${what}. Export splits here — part ${partsBefore} ends, part ${partsBefore + 1} starts at step ${next + 1}. Start it on the same channel afterwards.`
+        : `Off tester: ${what}, before anything runs on the tester. The exported file begins with step ${next + 1} of the protocol.`, { stepIndex: pi });
     } else {
       add('info', 'pause-split', `Off tester: ${what}. The file has an End step here, so the test stops. Afterwards start the same file again from step ${next + 1}.`, { stepIndex: pi });
     }
@@ -293,7 +298,7 @@ function lintRun(protocol, cell, sim, add, label) {
     if (Math.abs(d2) > 0.01 && Math.sign(d1) === Math.sign(d2)) {
       // A capacity-limited step in the body means the SOC stepping is deliberate (HPPC, GITT...).
       const deliberate = steps.slice(sp.start, sp.cycleIndex).some((b) => b.cap > 0);
-      add(deliberate ? 'info' : 'warn', 'soc-drift', `Loop at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (charge and discharge are not balanced).`, { stepIndex: sp.cycleIndex, t: (byStep.get(sp.start) ?? [])[1]?.t0 });
+      add(deliberate ? 'info' : 'warn', 'soc-drift', `Repeat at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (charge and discharge are not balanced).`, { stepIndex: sp.cycleIndex, t: (byStep.get(sp.start) ?? [])[1]?.t0 });
     }
   }
 

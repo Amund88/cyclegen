@@ -146,12 +146,19 @@ export function writeNeware(protocol, cell) {
 export function exportFiles(protocol, cell) {
   const base = toAscii(protocol.name || 'protocol').replace(/[^\w.-]+/g, '_');
   const parts = splitAtPauses(protocol);
-  if (parts.length <= 1 || protocol.exportMode !== 'split') {
+  // Split mode always splits: a pause first or last leaves one part, and that part
+  // must not fall back to one-file mode (which would write the pause as an End step).
+  if (protocol.exportMode !== 'split' || !parts.length) {
     // One file: each pause is an End step; say in the remark where to restart.
     const stops = protocol.steps.map((x, i) => (x.type === 'Pause' ? i : -1)).filter((i) => i >= 0 && i < protocol.steps.length - 1);
     const note = stops.map((i) => `stops at step ${i + 1}${protocol.steps[i].label ? ` (${protocol.steps[i].label})` : ''}, restart from step ${i + 2}`).join('; ');
     const remark = [protocol.remark || protocol.name || '', note].filter(Boolean).join(' - ');
     return [{ name: `${base}.xml`, xml: writeNeware({ ...protocol, remark }, cell) }];
+  }
+  if (parts.length === 1) {
+    const what = protocol.steps.find((x) => x.type === 'Pause')?.label;
+    const remark = `${protocol.remark || protocol.name || ''}${what ? ` (${what} done off the tester)` : ''}`.trim();
+    return [{ name: `${base}.xml`, xml: writeNeware({ ...parts[0].protocol, remark }, cell) }];
   }
   return parts.map((part, k) => {
     const before = k > 0 ? parts[k - 1].pause?.label : null;

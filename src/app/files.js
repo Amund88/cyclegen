@@ -58,7 +58,8 @@ export function exportBuild() {
   const files = exportFiles(p, state.cell);
   files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
   const labelNote = p.steps.some((x) => x.label) ? ' Step labels are not part of the Neware file.' : '';
-  const stops = p.steps.map((x, i) => (x.type === 'Pause' && i < p.steps.length - 1 ? i + 1 : 0)).filter(Boolean);
+  // one-file mode only: there each pause is an End step the test stops at
+  const stops = p.exportMode === 'split' ? [] : p.steps.map((x, i) => (x.type === 'Pause' && i < p.steps.length - 1 ? i + 1 : 0)).filter(Boolean);
   const stopNote = stops.length ? ` It stops at step${stops.length > 1 ? 's' : ''} ${stops.length > 1 ? `${stops.slice(0, -1).join(', ')} and ${stops[stops.length - 1]}` : stops[0]}; restart it each time from the step after.` : '';
   toast((files.length > 1
     ? `Exported ${files.length} files: ${files.map((f) => f.name).join(', ')} — run them in order.`
