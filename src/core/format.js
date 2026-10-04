@@ -19,7 +19,7 @@ export function fmtDuration(seconds, { precise = false, parts: maxParts = 2 } = 
 // Accepts "1h30m", "90m", "45 s", "2d", "1:30:00", "1:30" (m:s) or plain seconds.
 export function parseDuration(text) {
   if (text == null) return null;
-  const str = String(text).trim().toLowerCase();
+  const str = String(text).trim().toLowerCase().replace(/(\d),(\d)/g, '$1.$2');
   if (str === '') return null;
   if (/^\d+(\.\d+)?$/.test(str)) return parseFloat(str);
   if (/^\d+(:\d{1,2}){1,2}(\.\d+)?$/.test(str)) {
@@ -79,4 +79,10 @@ export function toAscii(s) {
   return String(s ?? '')
     .replace(/[\u00c0-\u024f]/g, (c) => LATIN[c] ?? c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
     .replace(/[^\x00-\x7e]/g, (c) => LATIN[c] ?? c);
+}
+
+// A typed number; a decimal comma (0,5) is read as a point. Empty or junk -> NaN.
+export function toNum(text) {
+  const t = String(text ?? '').trim().replace(',', '.');
+  return t === '' ? NaN : Number(t);
 }

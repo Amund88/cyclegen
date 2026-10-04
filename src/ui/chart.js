@@ -300,6 +300,7 @@ export class TimeChart {
       const u = axisUnit(tb - ta, tb);
       for (const tk of ticks(ta / u.div, tb / u.div, Math.max(4, Math.floor(g.pw / 75)), [1, 2, 3, 5, 6])) {
         const xx = X(tk * u.div);
+        if (xx > g.RX - 16) continue; // would run into the "time, h" label
         P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
         P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+tk.toFixed(4)}</text>`);
       }

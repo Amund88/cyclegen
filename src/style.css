@@ -314,6 +314,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
   font: 12.5px var(--sans); color: var(--muted); border: 1px solid transparent; border-radius: 3px;
   padding: 2px 4px; width: 260px;
 }
+.status .filemeta { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .remark:hover { border-color: var(--line); }
 .status .remark:focus { outline: none; border-color: var(--ink); color: var(--ink-2); }
 .status .remark::placeholder { color: var(--ghost); }

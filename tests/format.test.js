@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDuration, fmtDuration, fmtRate } from '../src/core/format.js';
+import { parseDuration, fmtDuration, fmtRate, toNum } from '../src/core/format.js';
 import { parseRate } from '../src/ui/describe.js';
 
 describe('durations', () => {
@@ -26,6 +26,13 @@ describe('rates', () => {
   it('parses C-rates, C/n and amps', () => {
     expect(parseRate('0.5', 3)).toBe(0.5);
     expect(parseRate('2C', 3)).toBe(2);
+    // decimal commas and a/b fractions
+    expect(parseRate('0,5', 3)).toBe(0.5);
+    expect(parseRate('1,5 A', 3)).toBe(0.5);
+    expect(parseRate('1/3', 3)).toBeCloseTo(1 / 3);
+    expect(parseDuration('1,5h')).toBe(5400);
+    expect(toNum('4,2')).toBe(4.2);
+    expect(toNum('')).toBeNaN();
     expect(parseRate('C/3', 3)).toBeCloseTo(1 / 3, 12);
     expect(parseRate('1.5A', 3)).toBeCloseTo(0.5, 12);
     expect(parseRate('150 mA', 3)).toBeCloseTo(0.05, 12);

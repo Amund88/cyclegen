@@ -35,10 +35,12 @@ export function describeStep(step, steps) {
 
 // "0.5", "0.5C", "C/3", "2 C", "1.5A", "150 mA" -> C-rate (needs capacity for amps).
 export function parseRate(text, capacityAh) {
-  const s = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  const s = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(',', '.');
   if (s === '') return null;
   let m = s.match(/^c\/(\d+(?:\.\d+)?)$/);
   if (m) { const d = parseFloat(m[1]); return d > 0 ? 1 / d : NaN; }
+  m = s.match(/^(\d*\.?\d+)\/(\d*\.?\d+)c?$/); // 1/3 = C/3
+  if (m) { const d = parseFloat(m[2]); return d > 0 ? parseFloat(m[1]) / d : NaN; }
   m = s.match(/^(\d*\.?\d+)c?$/);
   if (m) return parseFloat(m[1]);
   m = s.match(/^(\d*\.?\d+)(ma|a)$/);

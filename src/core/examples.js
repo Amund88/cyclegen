@@ -54,16 +54,25 @@ export function buildFormation(cell, options = {}) {
   }
   if (o.agingD > 0) s.push(makeStep('Rest', { time: o.agingD * 86400, label: 'Aging' }));
   if (o.degas) s.push(makeStep('Pause', { time: o.degasH * 3600, label: 'Degassing' }));
+  let soc = o.agingSocPct; // where the cell is now, in % (degassing doesn't change it)
   if (o.checkCycles > 0) {
+    // A capacity check discharges from full; after aging below 100 % charge first.
+    if (soc < 100) s.push(makeStep('CCCV_Chg', { rate: o.checkRate, volt: cell.vMax, stopRate: 0.05, label: 'Charge for check' }));
     const first = makeStep('CC_DChg', { rate: o.checkRate, volt: cell.vMin, label: 'Capacity check' });
     s.push(first);
     s.push(makeStep('Rest', { time: 1800 }));
     s.push(makeStep('CCCV_Chg', { rate: o.checkRate, volt: cell.vMax, stopRate: 0.05 }));
     s.push(makeStep('Rest', { time: 1800 }));
     if (o.checkCycles > 1) s.push(makeStep('Cycle', { target: first.id, count: o.checkCycles }));
+    soc = 100;
   }
-  if (o.storeSocPct < 100) {
-    s.push(makeStep('CC_DChg', { rate: o.checkRate, volt: cell.vMin, cap: o.storeSocPct > 0 ? (100 - o.storeSocPct) / 100 : undefined, label: o.storeSocPct > 0 ? 'Storage SOC' : 'Discharge' }));
+  // Storage SOC, counted from where the cell is (full after a check, else the aging SOC).
+  if (o.storeSocPct < soc) {
+    s.push(makeStep('CC_DChg', { rate: o.checkRate, volt: cell.vMin, cap: o.storeSocPct > 0 ? (soc - o.storeSocPct) / 100 : undefined, label: o.storeSocPct > 0 ? 'Storage SOC' : 'Discharge' }));
+  } else if (o.storeSocPct > soc) {
+    s.push(makeStep(o.storeSocPct >= 100 ? 'CCCV_Chg' : 'CC_Chg', {
+      rate: o.checkRate, volt: cell.vMax, ...(o.storeSocPct >= 100 ? { stopRate: 0.05 } : { cap: (o.storeSocPct - soc) / 100 }), label: 'Storage SOC',
+    }));
   }
   for (const x of s) if (x.cap === undefined) delete x.cap;
   const parts = [o.zeroV ? 'from 0 V' : '', o.agingD > 0 ? `${o.agingD} d aging` : '', o.degas ? 'degassing' : '',

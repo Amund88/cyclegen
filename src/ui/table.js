@@ -187,7 +187,7 @@ export function renderTable(el, ctx) {
       const typeCell = editable
         ? `<select class="cs cs-type" id="f-${s.id}-type" data-id="${s.id}" data-key="type">${ADD_TYPES.filter((t) => t !== 'Cycle').map((t) => `<option value="${t}"${t === s.type ? ' selected' : ''}>${esc(STEP_TYPES[t].label)}</option>`).join('')}</select>`
         : esc(def.label);
-      const ccNoCut = f && !usesCV(s.type) && s.type !== 'Rest' && !Number.isFinite(s.volt);
+      const ccNoCut = f && (s.type === 'CC_Chg' || s.type === 'CC_DChg') && !Number.isFinite(s.volt);
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
         <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td class="num">${valueCell(s, i, 'rate', use.rate)}${sub(raw(i, ['Curr']))}</td>

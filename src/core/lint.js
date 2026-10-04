@@ -9,6 +9,7 @@ const V_TOL = 0.005;
 const SAFETY_MARGIN = 0.03;
 const IMMEDIATE_S = 1;
 
+const socPct = (soc) => `${Math.round(Math.max(0, soc) * 100)} %`;
 const recTime = (s) => (s < 1 ? `${+(s * 1e3).toFixed(3)} ms` : fmtDuration(s, { precise: true }));
 
 export function lint(protocol, cell, sim) {
@@ -248,7 +249,10 @@ function lintRun(protocol, cell, sim, add, label) {
       const hasMain = usesCV(s.type) ? s.stopRate > 0 : Number.isFinite(s.volt);
       if (hasMain && byTime.length) {
         const what = usesCV(s.type) ? 'stop current' : 'cutoff voltage';
-        add('info', 'limit-first', `${label(idx)}: the ${byTime[0].reason} limit ended the step before its ${what} in ${of(byTime.length)}.`, { stepIndex: idx, t: byTime[0].t0 });
+        // On a CC pulse the time is usually the point; on a CV step it means the
+        // charge (or discharge) never finished.
+        const cv = usesCV(s.type);
+        add(cv ? 'warn' : 'info', 'limit-first', `${label(idx)}: the ${byTime[0].reason} limit ended the step before its ${what} in ${of(byTime.length)}${cv ? ` — at ${socPct(byTime[0].socEnd)} SOC` : ''}.`, { stepIndex: idx, t: byTime[0].t0 });
       }
       // Only blame the step that moved SOC out of range, not the one after it.
       const over = isCharge(s.type) && list.find((e) => e.peakSoc > 1.02 && e.peakSoc > e.socStart + 1e-9);

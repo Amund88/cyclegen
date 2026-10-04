@@ -13,7 +13,7 @@ import { lint, summarize } from './core/lint.js';
 import { simulate } from './core/simulate.js';
 import { compressSim } from './core/compress.js';
 import { EXAMPLES, FORMATION_DEFAULTS, precharge0VTarget } from './core/examples.js';
-import { fmtDuration, fmtRate, escapeHtml as esc, parseDuration } from './core/format.js';
+import { fmtDuration, fmtRate, escapeHtml as esc, parseDuration, toNum } from './core/format.js';
 import { writeNeware, readNeware, fileToProtocol, exportFiles } from './neware/format.js';
 import { createRunner } from './runner.js';
 import { TimeChart } from './ui/chart.js';
@@ -362,7 +362,7 @@ function parseField(key, text) {
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Current: use 0.5, C/3, 1.5A or 150mA.' };
   }
   if (key === 'volt') {
-    const v = Number(t.replace(/\s*v$/i, ''));
+    const v = toNum(t.replace(/\s*v$/i, ''));
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Voltage: a number in V, e.g. 4.2.' };
   }
   if (key === 'time') {
@@ -370,12 +370,12 @@ function parseField(key, text) {
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Time: e.g. 90s, 30m, 1h30m, 2d.' };
   }
   if (key === 'cap') {
-    const v = Number(t.replace(/\s*%$/, ''));
+    const v = toNum(t.replace(/\s*%$/, ''));
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v / 100 } : { ok: false, msg: 'Capacity: percent of nominal, e.g. 10.' };
   }
   if (key === 'label') return { ok: true, value: t.slice(0, 40) };
   if (key === 'count') {
-    const v = Number(t);
+    const v = toNum(t);
     return Number.isInteger(v) && v >= 1 ? { ok: true, value: v } : { ok: false, msg: 'Repeat count: a whole number ≥ 1.' };
   }
   return { ok: false, msg: 'Unknown field.' };
@@ -583,7 +583,7 @@ function renderView(v) {
   const lead = editable
     ? `<input class="name" id="proto-name" value="${esc(p.name)}" data-orig="${esc(p.name)}" aria-label="Protocol name" spellcheck="false" style="width:${Math.min(40, Math.max(8, p.name.length + 2))}ch">
        <input class="remark" id="proto-remark" value="${esc(p.remark ?? '')}" data-orig="${esc(p.remark ?? '')}" placeholder="remark (written to the file)" aria-label="Remark" spellcheck="false">`
-    : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
+    : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted filemeta" title="${esc(I.file.meta.remark ?? '')}">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
   // after an edit the last result is for the previous protocol until the new one arrives
   const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), state.options);
   const sumHtml = sum && !stale
@@ -730,7 +730,7 @@ function readFormPanel() {
   const out = { degas: $('#fp-degas').checked, zeroV: $('#fp-zeroV').checked };
   for (const [k, kind] of FP_FIELDS) {
     const t = $(`#fp-${k}`).value.trim();
-    const v = kind === 'rate' ? parseRate(t, state.cell.capacityAh) : Number(t);
+    const v = kind === 'rate' ? parseRate(t, state.cell.capacityAh) : toNum(t);
     const bad = kind === 'rate' ? !(v > 0) : kind === 'int' ? !(Number.isInteger(v) && v >= 0) : !(Number.isFinite(v) && v >= 0);
     const pct = /Pct$/.test(k) && v > 100;
     if (t === '' || bad || pct) { $(`#fp-${k}`).focus(); return { error: `Check “${$(`#fp-${k}`).closest('.fp-grid > span')?.previousElementSibling?.textContent ?? k}”.` }; }
@@ -843,25 +843,25 @@ $('#c-chemistry').addEventListener('change', (e) => {
   updateCell({ chemistry: e.target.value, vMax: c.vMax, vMin: c.vMin });
 });
 document.querySelectorAll('[data-cell]').forEach((inp) => inp.addEventListener('change', () => {
-  const v = Number(inp.value) / Number(inp.dataset.scale || 1);
+  const v = toNum(inp.value) / Number(inp.dataset.scale || 1);
   if (inp.value.trim() === '' || !Number.isFinite(v)) { toast('Enter a number.', 'error'); rerender(); return; }
   updateCell({ [inp.dataset.cell]: v });
 }));
 document.querySelectorAll('[data-safety]').forEach((inp) => inp.addEventListener('change', () => {
   const t = inp.value.trim();
-  const v = Number(t);
+  const v = toNum(t);
   if (t !== '' && !Number.isFinite(v)) { toast('Enter a number, or leave empty for off.', 'error'); rerender(); return; }
   commit((p) => { p.safety = { ...p.safety, [inp.dataset.safety]: t === '' ? null : v }; });
 }));
 document.querySelectorAll('[data-record]').forEach((inp) => inp.addEventListener('change', () => {
   const t = inp.value.trim();
-  const v = Number(t);
+  const v = toNum(t);
   if (t !== '' && !(v > 0)) { toast('Enter a positive number, or leave empty for off.', 'error'); rerender(); return; }
   commit((p) => { p.record = { ...p.record, [inp.dataset.record]: t === '' ? null : v }; });
 }));
 $('#c-startEmpty').addEventListener('change', (e) => setStart({ empty: e.target.checked }));
 $('#c-start').addEventListener('change', (e) => {
-  const v = Number(e.target.value);
+  const v = toNum(e.target.value);
   if (e.target.value.trim() === '' || !(v >= 0 && v <= 100)) { toast('Start SOC must be 0–100 %.', 'error'); rerender(); return; }
   setStart({ soc: v / 100, empty: false });
 });
@@ -893,7 +893,7 @@ for (const v of ['build', 'inspect']) {
         return;
       }
       if (t.closest('#btn-wrap')) {
-        const n = Number($('#wrap-count').value);
+        const n = toNum($('#wrap-count').value);
         if (!(Number.isInteger(n) && n >= 1)) { toast('Repeat count: a whole number ≥ 1.', 'error'); return; }
         actions.wrapLoop(n);
         return;

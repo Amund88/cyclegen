@@ -15,6 +15,15 @@ const byLabel = (p, sim, label) => {
 };
 
 describe('formation template', () => {
+  it('counts storage SOC from where the cell is, and charges before a capacity check', () => {
+    const end = (o) => { const p = buildFormation(cell, o); const sim = simulate(p, cell); return { p, sim, soc: sim.soc[sim.soc.length - 1] }; };
+    expect(end({ agingSocPct: 50, storeSocPct: 40, checkCycles: 0 }).soc).toBeCloseTo(0.4, 1);
+    expect(end({ agingSocPct: 30, storeSocPct: 60, checkCycles: 0 }).soc).toBeCloseTo(0.6, 1);
+    const { p, sim } = end({ agingSocPct: 50, checkCycles: 2 });
+    expect(byLabel(p, sim, 'Capacity check')[0].socStart).toBeGreaterThan(0.98);
+    expect(lint(p, cell, sim).filter((i) => i.severity !== 'info')).toEqual([]);
+  });
+
   it('runs wetting → formation → aging → capacity check → storage SOC, with no problems', () => {
     const p = buildFormation(cell);
     const sim = simulate(p, cell);
