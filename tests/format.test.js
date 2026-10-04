@@ -18,6 +18,7 @@ describe('durations', () => {
     expect(fmtDuration(5400)).toBe('1h 30m');
     expect(fmtDuration(45)).toBe('45s');
     expect(fmtDuration(2 * 86400 + 3600 * 5)).toBe('2d 5h');
+    expect(fmtDuration(2 * 86400 + 3600 * 5 + 120, { parts: 3 })).toBe('2d 5h 2m');
   });
 });
 

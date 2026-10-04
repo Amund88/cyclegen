@@ -143,7 +143,7 @@ for (const v of ['build', 'inspect']) {
   charts[v] = {
     run: new TimeChart($(`#run-${v}`), {
       fitY: 'all', vH: 150, cH: 64,
-      onPick: (idx, ex) => pickStep(v, idx, ex?.pass),
+      onPick: (idx, ex) => pickStep(v, idx, ex?.pass, { scroll: false }),
     }),
     detail: new TimeChart($(`#detail-${v}`), { interactive: false, fitY: 'view', vH: 150, cH: 64 }),
   };
@@ -198,6 +198,7 @@ function replaceWith(target, source) {
   for (const k of Object.keys(target)) delete target[k];
   Object.assign(target, source);
 }
+const isRange = (idx) => idx.length > 0 && idx[idx.length - 1] - idx[0] + 1 === idx.length;
 const selectedIndices = () => B.protocol.steps.map((s, i) => (B.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
 
 function selectIds(ids, anchor = ids[ids.length - 1] ?? null) {
@@ -233,8 +234,9 @@ const actions = {
       p.steps.splice(index, 0, step);
     });
     selectIds([step.id]);
-    // put the cursor in the first field of the new row
-    setTimeout(() => document.querySelector(`[id^="f-${step.id}-"]:not(select)`)?.focus());
+    // put the cursor in the first value of the new row (the label is optional)
+    setTimeout(() => (document.querySelector(`input[id^="f-${step.id}-"]:not([data-key="label"])`)
+      ?? document.querySelector(`input[id^="f-${step.id}-"]`))?.focus());
   },
   insertAfterSelection(type) {
     const idx = selectedIndices();
@@ -266,6 +268,7 @@ const actions = {
         if (old[k] !== undefined) fresh[k] = old[k];
       }
       fresh.id = old.id;
+      if (old.label) fresh.label = old.label;
       if (old.safety) fresh.safety = { ...old.safety };
       if (old.keep) fresh.keep = { ...old.keep, limit: undefined };
       p.steps[i] = fresh;
@@ -299,7 +302,7 @@ const actions = {
   },
   wrapLoop(count) {
     const idx = selectedIndices();
-    if (!idx.length) return;
+    if (!isRange(idx)) return;
     const loop = makeStep('Cycle', { target: B.protocol.steps[idx[0]].id, count });
     commit((p) => { p.steps.splice(idx[idx.length - 1] + 1, 0, loop); });
     selectIds([loop.id]);
@@ -512,7 +515,8 @@ function renderCellRow() {
   $('#c-start').disabled = !!st.empty || (state.tab === 'inspect' && !I.protocol);
   $('#c-startEmpty').checked = !!st.empty;
   $('#c-startEmpty').disabled = state.tab === 'inspect' && !I.protocol;
-  $('#start-note').textContent = state.tab === 'inspect' && I.protocol && I.startGuessed ? 'guessed from the first step' : '';
+  $('#start-note').textContent = state.tab === 'inspect' && I.protocol && I.startGuessed ? 'guessed' : '';
+  $('#start-note').title = 'Guessed from the first step of the file: a discharge starts at 100 %, a charge with lower voltage protection off starts at 0 V.';
   set('#c-maxChargeC', +c.maxChargeC.toFixed(3));
   set('#c-maxDischargeC', +c.maxDischargeC.toFixed(3));
   set('#c-r0', +(c.r0 * 1000).toFixed(2));
@@ -554,7 +558,9 @@ function renderView(v) {
     ? `<input class="name" id="proto-name" value="${esc(p.name)}" data-orig="${esc(p.name)}" aria-label="Protocol name" spellcheck="false" style="width:${Math.min(40, Math.max(8, p.name.length + 2))}ch">
        <input class="remark" id="proto-remark" value="${esc(p.remark ?? '')}" data-orig="${esc(p.remark ?? '')}" placeholder="remark (written to the file)" aria-label="Remark" spellcheck="false">`
     : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
-  const sumHtml = sum
+  // after an edit the last result is for the previous protocol until the new one arrives
+  const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), state.options);
+  const sumHtml = sum && !stale
     ? `<span class="muted">${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
     : (p.steps.length ? '<span class="muted">simulating…</span><span class="sep">·</span>' : '');
   $(`#status-${v}`).innerHTML = `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
@@ -567,8 +573,9 @@ function renderView(v) {
   const idx = p.steps.map((s, i) => (S.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
   if (editable && idx.length > 1) {
     selbar.hidden = false;
-    selbar.innerHTML = `Steps ${idx[0] + 1}–${idx[idx.length - 1] + 1} selected
-      <span class="sep">·</span> Repeat × <input class="box" id="wrap-count" value="${esc(B.wrapCount)}" data-orig="${esc(B.wrapCount)}" aria-label="Repeat count"> <button class="btn" id="btn-wrap">Wrap in loop</button>
+    const range = isRange(idx);
+    selbar.innerHTML = `${range ? `Steps ${idx[0] + 1}–${idx[idx.length - 1] + 1} selected` : `Steps ${idx.map((i) => i + 1).join(', ')} selected`}
+      <span class="sep">·</span> Repeat × <input class="box" id="wrap-count" value="${esc(B.wrapCount)}" data-orig="${esc(B.wrapCount)}" aria-label="Repeat count"${range ? '' : ' disabled'}> <button class="btn" id="btn-wrap"${range ? '' : ' disabled title="A loop repeats a continuous block: select a range with Shift"'}>Wrap in loop</button>
       <span class="sep">·</span><button class="link" data-bulk="dup">Duplicate</button><button class="link" data-bulk="del">Delete</button>`;
   } else selbar.hidden = true;
 
@@ -609,10 +616,12 @@ function renderRunInfo(v) {
   if (z) {
     const skipped = z.breaks.reduce((n, x) => n + x.runs, 0);
     const long = z.breaks.some((x) => x.kind === 'time');
-    el.textContent = `loops show 2 runs${skipped ? ` (${skipped} cut)` : ''}${long ? ' · long steps shortened' : ''} · real time ${fmtDuration(z.realDuration)}`;
+    const cut = `loops show 2 runs${skipped ? ` (${skipped} cut)` : ''}${long ? ' · long steps shortened' : ''}`;
+    el.textContent = a <= 0 && b >= z.duration ? `${cut} · real time ${fmtDuration(z.realDuration)}`
+      : `${fmtDuration(z.realT(a), { parts: 3 })} – ${fmtDuration(z.realT(b), { parts: 3 })} of ${fmtDuration(z.realDuration)} · ${cut}`;
     return;
   }
-  el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a)} – ${fmtDuration(b)} of ${fmtDuration(dur)}`;
+  el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a, { parts: 3 })} – ${fmtDuration(b, { parts: 3 })} of ${fmtDuration(dur)}`;
 }
 
 function renderDetail(v, selIdx) {
@@ -683,7 +692,7 @@ function renderFormPanel() {
       <span>Initial charge</span><span>${box('preRate')} <i>for the first</i> ${box('prePct')} <i>% of capacity (0 = skip)</i></span>
       <span>Formation charge</span><span>${box('formRate')} <i>to ${state.cell.vMax.toFixed(2)} V, CV until</i> ${box('formStop')}</span>
       <span>Aging</span><span>${box('agingD')} <i>days at</i> ${box('agingSocPct')} <i>% SOC</i></span>
-      <span>Degassing</span><span><label class="check"><input type="checkbox" id="fp-degas"${f.degas ? ' checked' : ''}> after aging, off the tester for</label> ${box('degasH')} <i>h — export splits into two files</i></span>
+      <span>Degassing</span><span><label class="check"><input type="checkbox" id="fp-degas"${f.degas ? ' checked' : ''}> after aging, off the tester for</label> ${box('degasH')} <i>h — the test stops there; restart the file from the next step</i></span>
       <span>Capacity check</span><span>${box('checkCycles')} <i>cycles at</i> ${box('checkRate')}</span>
       <span>Leave cell at</span><span>${box('storeSocPct')} <i>% SOC</i></span>
     </div>
@@ -733,7 +742,7 @@ function render() {
 
 // ---------------- selection from charts and notes ----------------
 
-function pickStep(v, idx, pass = null) {
+function pickStep(v, idx, pass = null, { scroll = true } = {}) {
   const S = viewState(v);
   const step = S.protocol?.steps[idx];
   if (!step) return;
@@ -741,7 +750,8 @@ function pickStep(v, idx, pass = null) {
   if (v === 'build') B.anchor = step.id;
   S.detailPass = pass ?? 1;
   preserveEdit(render);
-  document.querySelector(`#table-${v} tr[data-id="${step.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  // not from a chart click: scrolling the table row into view would move the chart under the pointer
+  if (scroll) document.querySelector(`#table-${v} tr[data-id="${step.id}"]`)?.scrollIntoView({ block: 'nearest' });
 }
 
 function pickIssue(v, iss) {
@@ -754,8 +764,16 @@ function pickIssue(v, iss) {
     if (k >= 0) pass = k + 1;
     const ex = runs[pass - 1];
     if (ex) {
-      const span = Math.max(ex.t1 - ex.t0, 600);
-      charts[v].run.zoomTo(ex.t0 - span * 0.6, ex.t1 + span * 0.6);
+      let t0 = ex.t0;
+      let t1 = ex.t1;
+      if (state.compress && S.compressed) {
+        // in the compressed view, zoom to where that run is drawn; if it was cut out, show the full run
+        const a = S.compressed.mapT(t0);
+        const b = S.compressed.mapT(t1);
+        if (a == null || b == null) { state.compress = false; save(); render(); } else { t0 = a; t1 = b; }
+      }
+      const span = Math.max(t1 - t0, 600);
+      charts[v].run.zoomTo(t0 - span * 0.6, t1 + span * 0.6);
     }
   }
   pickStep(v, iss.stepIndex, pass);
@@ -892,7 +910,9 @@ for (const v of ['build', 'inspect']) {
     const row = e.target.closest('tr[data-id]');
     if (row && e.target.matches('input, select') && !(B.selected.size === 1 && B.selected.has(row.dataset.id))) {
       selectIds([row.dataset.id]);
-      preserveEdit(render);
+      // Deferred: the click or Tab that focused the field still has to place the caret
+      // (or select all); re-rendering now would replace the field under it.
+      rerender();
     }
   });
 }

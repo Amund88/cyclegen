@@ -180,7 +180,9 @@ export function readNeware(xmlText) {
   try {
     doc = parser.parse(xmlText);
   } catch (e) {
-    throw new Error(`Not valid XML: ${e.message}`);
+    // the parser's own message is about its internals; keep only where it failed
+    const at = /position (\d+)/.exec(e.message)?.[1];
+    throw new Error(`Not a valid XML file${at ? ` (error at character ${at})` : ''}.`);
   }
   const config = doc?.root?.config;
   if (!config?.Step_Info) throw new Error('Not a Neware step file (no root/config/Step_Info).');

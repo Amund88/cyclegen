@@ -1,4 +1,4 @@
-export function fmtDuration(seconds, { precise = false } = {}) {
+export function fmtDuration(seconds, { precise = false, parts: maxParts = 2 } = {}) {
   if (seconds == null || !Number.isFinite(seconds)) return '—';
   const s = Math.max(0, seconds);
   if (s < 1) return precise ? `${s.toFixed(2)}s` : '0s';
@@ -11,7 +11,7 @@ export function fmtDuration(seconds, { precise = false } = {}) {
       parts.push(`${Math.floor(rest / n)}${u}`);
       rest %= n;
     }
-    if (parts.length === 2) break;
+    if (parts.length === maxParts) break;
   }
   return parts.join(' ');
 }

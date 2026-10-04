@@ -32,6 +32,12 @@ function ticks(lo, hi, maxTicks, steps) {
   for (let v = Math.ceil(lo / st - 1e-9) * st; v <= hi + 1e-9; v += st) out.push(+v.toFixed(9));
   return out;
 }
+// Unit for an axis showing `span` seconds that ends at `end`: deep into a long run,
+// a short zoom still reads in hours rather than thousands of minutes.
+function axisUnit(span, end = 0) {
+  return timeUnit(Math.min(Math.max(span, end / 20), span * 10));
+}
+
 function timeUnit(span) {
   if (span <= 300) return { div: 1, name: 's' };
   if (span <= 5 * 3600) return { div: 60, name: 'min' };
@@ -278,17 +284,20 @@ export class TimeChart {
     if (sim.tReal) {
       // Compressed: ticks at even spacing, labelled with the real test time there.
       const real = (t) => { const k = sampleAt(sim, t); return sim.tReal[k] + (t - sim.t[k]); };
-      const u = timeUnit(sim.realDuration ?? (tb - ta));
+      // unit and decimals from the real time the view spans, so zoomed-in labels stay distinct
+      const u = axisUnit(Math.max(real(tb) - real(ta), 1), real(tb));
       const nT = Math.max(4, Math.floor(g.pw / 90));
+      const realStep = (real(tb) - real(ta)) / nT / u.div;
+      const dec = Math.min(3, Math.max(u.div >= 3600 ? 1 : 0, Math.ceil(-Math.log10(Math.max(realStep, 1e-9)))));
       for (let j = 0; j < nT; j += 1) { // last tick would collide with the axis label
         const t = ta + ((tb - ta) * j) / nT;
         const xx = X(t);
         P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
-        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+(real(t) / u.div).toFixed(u.div >= 3600 ? 1 : 0)}</text>`);
+        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+(real(t) / u.div).toFixed(dec)}</text>`);
       }
       P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">test time, ${u.name}</text>`);
     } else {
-      const u = timeUnit(tb - ta);
+      const u = axisUnit(tb - ta, tb);
       for (const tk of ticks(ta / u.div, tb / u.div, Math.max(4, Math.floor(g.pw / 75)), [1, 2, 3, 5, 6])) {
         const xx = X(tk * u.div);
         P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);

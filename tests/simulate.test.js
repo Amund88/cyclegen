@@ -182,6 +182,15 @@ describe('compressed view', () => {
     expect(z.duration).toBeLessThan(sim.duration / 5);
     expect(z.tReal[z.tReal.length - 1]).toBeLessThanOrEqual(sim.duration);
     for (let k = 1; k < z.t.length; k += 1) expect(z.t[k]).toBeGreaterThanOrEqual(z.t[k - 1]);
+    // compressed <-> real time round-trips for every kept run
+    for (const e of z.execs.slice(0, 6)) {
+      const real = sim.execs.find((x) => x.stepIndex === e.stepIndex && x.pass === e.pass);
+      expect(z.mapT(real.t0)).toBeCloseTo(e.t0, 3);
+      expect(z.realT(e.t0 + 1)).toBeCloseTo(real.t0 + 1, 0);
+    }
+    // a run that was cut has no place on the compressed axis
+    const cut = sim.execs.find((x) => x.stepIndex === 4 && x.pass === 3);
+    expect(z.mapT((cut.t0 + cut.t1) / 2)).toBeNull();
   });
   it('returns null when nothing loops more than twice', async () => {
     const { compressSim } = await import('../src/core/compress.js');

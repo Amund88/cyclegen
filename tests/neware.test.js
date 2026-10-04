@@ -129,6 +129,7 @@ describe('neware reader', () => {
 
   it('rejects files that are not Neware step files', () => {
     expect(() => readNeware('<root><foo/></root>')).toThrow(/Not a Neware step file/);
+    expect(() => readNeware('hello <<<')).toThrow(/^Not a valid XML file/);
   });
 });
 

@@ -103,6 +103,11 @@ export function compressSim(sim, steps, keep = 2) {
     duration: end,
     realDuration: sim.duration,
     keep,
+    // compressed time -> real test time
+    realT(t) {
+      const k = sampleAt(this, t);
+      return k < 0 ? t : this.tReal[k] + (t - this.t[k]);
+    },
     // real time -> compressed time, or null when that moment was cut out
     mapT(t) {
       for (const [a, b, sh] of shifts) if (t >= a - 1e-6 && t <= b + 1e-6) return t + sh;
