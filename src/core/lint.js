@@ -106,9 +106,11 @@ export function lint(protocol, cell, sim) {
     }
     const next = steps.findIndex((s, j) => j > pi && s.type !== 'Pause');
     if (next < 0) {
-      add('warn', 'pause-last', `${label(pi)}: nothing runs after ${what}, so there is no part ${k + 2} to export.`, { stepIndex: pi });
-    } else {
+      add('warn', 'pause-last', `${label(pi)}: nothing runs after ${what}.`, { stepIndex: pi });
+    } else if (protocol.exportMode === 'split') {
       add('info', 'pause-split', `Off tester: ${what}. Export splits here — part ${k + 1} ends, part ${k + 2} starts at step ${next + 1}. Start part ${k + 2} on the same channel afterwards.`, { stepIndex: pi });
+    } else {
+      add('info', 'pause-split', `Off tester: ${what}. The file has an End step here, so the test stops. Afterwards start the same file again from step ${next + 1}.`, { stepIndex: pi });
     }
   });
 

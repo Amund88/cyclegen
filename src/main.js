@@ -76,7 +76,7 @@ const viewHtml = (v) => `
   <div class="tablewrap" id="table-${v}"></div>
   <div class="charts">
     <section class="panel">
-      <div class="phead"><b>Run</b><span class="viewmode"><button data-mode="full" data-view="${v}">Full</button><button data-mode="compressed" data-view="${v}" title="Each loop shows its first 2 runs; the rest is cut out and marked">Compressed</button></span><span class="muted" id="runinfo-${v}"></span><span class="grow"></span>
+      <div class="phead"><b>Run</b><span class="viewmode"><button data-mode="full" data-view="${v}">Full</button><button data-mode="compressed" data-view="${v}" title="Loops show their first 2 runs and long steps are shortened; cuts are marked // on the time axis">Compressed</button></span><span class="muted" id="runinfo-${v}"></span><span class="grow"></span>
         <span class="faint small">scroll to zoom · drag to pan</span><button class="link" data-fit="${v}">Fit</button></div>
       <div id="run-${v}"></div>
     </section>
@@ -98,6 +98,7 @@ $('#app').innerHTML = `
       <select id="example" aria-label="Load example"><option value="">Load example…</option>
         ${Object.entries(EXAMPLES).filter(([k]) => k !== 'buggy').map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('')}</select>
       <button class="btn" id="btn-import">Import XML</button>
+      <select id="export-mode" aria-label="Export with pauses" hidden><option value="single">One file</option><option value="split">Split at pauses</option></select>
       <button class="btn primary" id="btn-export">Export XML</button>
     </div>
     <div class="actions" id="actions-inspect" hidden>
@@ -580,7 +581,7 @@ function renderView(v) {
   const selIdx = idx;
   const runChart = charts[v].run;
   // Compressed: each loop shows its first 2 runs (cached per simulation).
-  if (S.sim && S.compressedFor !== S.sim) { S.compressed = compressSim(S.sim, 2); S.compressedFor = S.sim; }
+  if (S.sim && S.compressedFor !== S.sim) { S.compressed = compressSim(S.sim, p.steps, 2); S.compressedFor = S.sim; }
   const z = state.compress && S.compressed ? S.compressed : null;
   const issues = z ? S.issues.map((x) => (Number.isFinite(x.t) ? { ...x, t: z.mapT(x.t) ?? NaN } : x)) : S.issues;
   if (runChart.data?.sim && (runChart.data.sim === S.compressed) !== !!z) runChart.fitted = true; // mode switched: refit
@@ -607,7 +608,8 @@ function renderRunInfo(v) {
   const z = ch.data?.sim?.tReal ? ch.data.sim : null;
   if (z) {
     const skipped = z.breaks.reduce((n, x) => n + x.runs, 0);
-    el.textContent = `loops show 2 runs · ${skipped} runs cut · full run ${fmtDuration(z.realDuration)}`;
+    const long = z.breaks.some((x) => x.kind === 'time');
+    el.textContent = `loops show 2 runs${skipped ? ` (${skipped} cut)` : ''}${long ? ' · long steps shortened' : ''} · real time ${fmtDuration(z.realDuration)}`;
     return;
   }
   el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a)} – ${fmtDuration(b)} of ${fmtDuration(dur)}`;
@@ -717,6 +719,9 @@ function render() {
   $('#btn-to-build').disabled = !I.file;
   renderCellRow();
   renderFormPanel();
+  const hasPause = B.protocol.steps.some((x) => x.type === 'Pause');
+  $('#export-mode').hidden = !hasPause || state.tab !== 'build';
+  $('#export-mode').value = B.protocol.exportMode === 'split' ? 'split' : 'single';
   if (state.tab === 'build') renderView('build');
   else {
     $('#drop').classList.toggle('small', !!I.file);
@@ -974,6 +979,7 @@ $('#file').addEventListener('change', (e) => {
     }
   });
 });
+$('#export-mode').addEventListener('change', (e) => commit((p) => { p.exportMode = e.target.value; }));
 $('#btn-export').addEventListener('click', () => {
   const p = B.protocol;
   if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
@@ -987,9 +993,10 @@ $('#btn-export').addEventListener('click', () => {
   const files = exportFiles(p, state.cell);
   files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
   const labelNote = p.steps.some((x) => x.label) ? ' Step labels are not part of the Neware file.' : '';
+  const stop = p.steps.findIndex((x, i) => x.type === 'Pause' && i < p.steps.length - 1);
   toast((files.length > 1
     ? `Exported ${files.length} files: ${files.map((f) => f.name).join(', ')} — run them in order.`
-    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.`) + labelNote);
+    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.${stop >= 0 ? ` It stops at step ${stop + 1}; restart it from step ${stop + 2}.` : ''}`) + labelNote);
 });
 $('#view-build').addEventListener('input', (e) => {
   if (e.target.id === 'wrap-count') { B.wrapCount = e.target.value; e.target.dataset.orig = e.target.value; }

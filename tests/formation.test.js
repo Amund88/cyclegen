@@ -41,7 +41,7 @@ describe('formation template', () => {
   });
 
   it('exports one file per part, each a valid Neware file with its own loop numbering', () => {
-    const p = buildFormation(cell, { degas: true });
+    const p = { ...buildFormation(cell, { degas: true }), exportMode: 'split' };
     const files = exportFiles(p, cell);
     expect(files.map((f) => f.name)).toEqual(['Formation_part1.xml', 'Formation_part2.xml']);
     const [a, b] = files.map((f) => fileToProtocol(readNeware(f.xml), cell.capacityAh));
@@ -53,10 +53,29 @@ describe('formation template', () => {
     expect(readNeware(files[1].xml).meta.remark).toMatch(/part 2\/2, after Degassing/);
   });
 
-  it('a protocol without pauses still exports as one file; writeNeware refuses pauses', () => {
-    const p = buildFormation(cell);
-    expect(exportFiles(p, cell)).toHaveLength(1);
-    expect(() => writeNeware(buildFormation(cell, { degas: true }), cell)).toThrow(/pause/);
+  it('a protocol without pauses exports as one file', () => {
+    expect(exportFiles(buildFormation(cell), cell)).toHaveLength(1);
+  });
+
+  it('one file (default): degassing is an End step, the remark says where to restart, and it reads back as the pause', () => {
+    const p = buildFormation(cell, { degas: true, checkCycles: 3 });
+    const files = exportFiles(p, cell);
+    expect(files.map((f) => f.name)).toEqual(['Formation.xml']);
+    const pi = p.steps.findIndex((s) => s.type === 'Pause');
+    const file = readNeware(files[0].xml);
+    expect(file.steps[pi].type).toBe('End');
+    expect(file.steps).toHaveLength(p.steps.length + 1); // plus the final End
+    expect(file.meta.remark).toMatch(new RegExp(`stops at step ${pi + 1} \\(Degassing\\), restart from step ${pi + 2}`));
+    const back = fileToProtocol(file, cell.capacityAh);
+    expect(back.steps.map((s) => s.type)).toEqual(p.steps.map((s) => s.type));
+    // loops still point at the same steps
+    const loop = back.steps.find((s) => s.type === 'Cycle');
+    const orig = p.steps.find((s) => s.type === 'Cycle');
+    expect(back.steps.findIndex((s) => s.id === loop.target)).toBe(p.steps.findIndex((s) => s.id === orig.target));
+    // and it simulates through, like the protocol it came from
+    const c = { ...cell, startEmpty: true };
+    expect(simulate(back, c).stopped).toBe('end');
+    expect(writeNeware(p, cell)).toContain(`<Step${pi + 1} Step_ID="${pi + 1}" Step_Type="6">`);
   });
 });
 
@@ -121,7 +140,7 @@ describe('start state of protocols and opened files', () => {
   });
 
   it('opened parts get a sensible start: part 1 from 0 V, part 2 charged', () => {
-    const p = buildFormation(cell, { degas: true, checkCycles: 3 });
+    const p = { ...buildFormation(cell, { degas: true, checkCycles: 3 }), exportMode: 'split' };
     const [a, b] = exportFiles(p, cell).map((f) => fileToProtocol(readNeware(f.xml), cell.capacityAh));
     expect(inferStart(a, 0.3)).toEqual({ empty: true, soc: 0 });
     expect(inferStart(b, 0.3)).toEqual({ empty: false, soc: 1 });

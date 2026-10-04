@@ -48,7 +48,7 @@ export function simulate(protocol, cell, options = {}) {
 
   const safetyFor = (step) => step.safety ?? protocol.safety ?? {};
 
-  function runStep(step, index, loopIter) {
+  function runStep(step, index, loopIter, iters) {
     const chg = isCharge(step.type);
     const sign = chg ? 1 : -1;
     const pause = step.type === 'Pause';
@@ -70,6 +70,7 @@ export function simulate(protocol, cell, options = {}) {
     const sampleStart = T.length;
     const exec = {
       loopIter, // highest iteration index (0-based) among the loops this run sits in
+      iters,    // { [loop step index]: iteration } for every loop this run sits in
       stepIndex: index, pass: passes[index], t0, t1: t0, reason: null,
       socStart: soc0, socEnd: soc0, vEnd: null, sampleStart, sampleEnd: sampleStart,
       inrush: false, peakSoc: soc0, minSoc: soc0, safetyHit: null,
@@ -254,8 +255,14 @@ export function simulate(protocol, cell, options = {}) {
     passes[pc] += 1;
     execTotal += 1;
     let loopIter = 0;
-    for (const sp of spans) if (sp.start <= pc && pc < sp.cycleIndex) loopIter = Math.max(loopIter, counters.get(sp.cycleIndex) ?? 0);
-    const ex = runStep(step, pc, loopIter);
+    const iters = {};
+    for (const sp of spans) {
+      if (sp.start <= pc && pc < sp.cycleIndex) {
+        iters[sp.cycleIndex] = counters.get(sp.cycleIndex) ?? 0;
+        loopIter = Math.max(loopIter, iters[sp.cycleIndex]);
+      }
+    }
+    const ex = runStep(step, pc, loopIter, iters);
     if (fatal.has(ex.reason)) {
       stopped = ex.reason;
       events.push({ kind: ex.reason, t: st.t, stepIndex: pc });

@@ -70,10 +70,10 @@ export function writeNeware(protocol, cell) {
   const S = (t) => (t > 0 ? raw('time', t) : null);
   const Q = (f) => (f > 0 ? raw('cap', f * cap) : null);
 
-  if (protocol.steps.some((x) => x.type === 'Pause')) {
-    throw new Error('Protocol has an off-tester pause; export it with exportFiles() so it is split into parts.');
-  }
-  const steps = protocol.steps.slice();
+  // An off-tester pause (degassing) becomes an End step: the test stops there and
+  // the same file is started again from the next step. Indices stay 1:1, so loop
+  // targets are unaffected.
+  const steps = protocol.steps.map((x) => (x.type === 'Pause' ? { type: 'End' } : x));
   if (!steps.length || steps[steps.length - 1].type !== 'End') steps.push({ type: 'End' });
 
   const blocks = steps.map((s, idx) => {
@@ -141,7 +141,13 @@ export function writeNeware(protocol, cell) {
 export function exportFiles(protocol, cell) {
   const base = (protocol.name || 'protocol').replace(/[^\w.-]+/g, '_');
   const parts = splitAtPauses(protocol);
-  if (parts.length <= 1) return [{ name: `${base}.xml`, xml: writeNeware({ ...protocol, steps: parts[0]?.protocol.steps ?? [] }, cell) }];
+  if (parts.length <= 1 || protocol.exportMode !== 'split') {
+    // One file: each pause is an End step; say in the remark where to restart.
+    const stops = protocol.steps.map((x, i) => (x.type === 'Pause' ? i : -1)).filter((i) => i >= 0 && i < protocol.steps.length - 1);
+    const note = stops.map((i) => `stops at step ${i + 1}${protocol.steps[i].label ? ` (${protocol.steps[i].label})` : ''}, restart from step ${i + 2}`).join('; ');
+    const remark = [protocol.remark || protocol.name || '', note].filter(Boolean).join(' - ');
+    return [{ name: `${base}.xml`, xml: writeNeware({ ...protocol, remark }, cell) }];
+  }
   return parts.map((part, k) => {
     const before = k > 0 ? parts[k - 1].pause?.label : null;
     const after = part.pause?.label;
@@ -302,6 +308,13 @@ export function fileToProtocol(file, capacityAh, name = '') {
   const capFrac = (ah) => (ah != null ? tidy(ah / capacityAh) : undefined);
   const ids = fsteps.map(() => null);
   const steps = fsteps.map((f, i) => {
+    // A mid-file End (the trailing one is already dropped) is where the test
+    // stops and is restarted from the next step, e.g. for degassing.
+    if (f.type === 'End') {
+      const s = makeStep('Pause', { label: 'Stop (End step)' });
+      ids[i] = s.id;
+      return s;
+    }
     const s = makeStep(f.type);
     ids[i] = s.id;
     const si = f.si;

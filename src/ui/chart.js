@@ -96,12 +96,15 @@ export class TimeChart {
   geom() {
     const W = Math.max(320, this.el.clientWidth || 800);
     const { vH, cH } = this.opts;
-    const vTop = 22;
+    // room for loop brackets above the plot in the compressed view
+    const levels = this.data?.sim?.loops?.length ? Math.max(...this.data.sim.loops.map((l) => l.depth)) + 1 : 0;
+    const brTop = 6;
+    const vTop = 22 + levels * 18 + (levels ? 8 : 0);
     const cTop = vTop + vH + 28;
     const laneTop = cTop + cH + 10;
     const laneH = 16;
     const axTop = laneTop + laneH + 16;
-    return { W, H: axTop + 6, pw: W - L - R, vTop, vH, cTop, cH, laneTop, laneH, axTop, RX: W - R };
+    return { W, H: axTop + 6, pw: W - L - R, vTop, vH, cTop, cH, laneTop, laneH, axTop, RX: W - R, brTop };
   }
 
   x(t, g) { return L + ((t - this.view[0]) / (this.view[1] - this.view[0])) * g.pw; }
@@ -236,15 +239,11 @@ export class TimeChart {
       else P.push(`<path d="M${cx},${cy - 6}L${cx + 5.5},${cy + 4}L${cx - 5.5},${cy + 4}Z" fill="${COL.warn}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`);
     }
 
-    // compressed view: where loop runs were cut out
+    // compressed view: a faint line where time was cut (the // marks go on the axis)
     for (const br of sim.breaks ?? []) {
       if (br.t < ta || br.t > tb) continue;
       const bx = X(br.t);
       P.push(`<line x1="${bx}" x2="${bx}" y1="${g.vTop}" y2="${g.laneTop + g.laneH}" class="tc-break"/>`);
-      P.push(`<path d="M${bx - 4},${g.vTop - 2} l4,-5 l4,5" class="tc-break-tick"/>`);
-      if (br.label !== false) {
-        P.push(`<title>${br.runs} runs skipped (${esc(fmtDuration(br.time))})</title>`);
-      }
     }
 
     // step lane
@@ -296,6 +295,32 @@ export class TimeChart {
         P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+tk.toFixed(4)}</text>`);
       }
       P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">time, ${u.name}</text>`);
+    }
+
+    // axis breaks: // on the voltage-pane baseline and on the time axis
+    const slash = (x, y) => `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fff"/><path d="M${x - 6},${y + 4} l4,-8 M${x},${y + 4} l4,-8" class="tc-slash"/>`;
+    for (const br of sim.breaks ?? []) {
+      if (br.t < ta || br.t > tb) continue;
+      const bx = X(br.t);
+      P.push(slash(bx, g.vTop + g.vH));
+      P.push(slash(bx, g.laneTop + g.laneH + 5));
+    }
+    // loop brackets: ×count, how many runs are shown
+    for (const lp of sim.loops ?? []) {
+      if (lp.t1 < ta || lp.t0 > tb) continue;
+      const xa = Math.max(L, X(lp.t0)) + 1;
+      const xb = Math.min(g.RX, X(lp.t1)) - 1;
+      if (xb - xa < 4) continue;
+      const y = g.brTop + lp.depth * 18 + 10;
+      P.push(`<path d="M${xa},${y + 5} V${y} H${xb} V${y + 5}" class="tc-bracket"/>`);
+      const label = lp.shown < lp.count ? `×${lp.count} · ${lp.shown} shown` : `×${lp.count}`;
+      if (xb - xa > label.length * 6 + 12) {
+        P.push(`<rect x="${(xa + xb) / 2 - label.length * 3.1 - 4}" y="${y - 7}" width="${label.length * 6.2 + 8}" height="13" fill="#fff"/>`);
+        P.push(`<text class="tc-brlabel" x="${(xa + xb) / 2}" y="${y + 3.5}" text-anchor="middle">${label}</text>`);
+      } else if (xb - xa > 26) {
+        P.push(`<rect x="${(xa + xb) / 2 - 12}" y="${y - 7}" width="24" height="13" fill="#fff"/>`);
+        P.push(`<text class="tc-brlabel" x="${(xa + xb) / 2}" y="${y + 3.5}" text-anchor="middle">×${lp.count}</text>`);
+      }
     }
 
     // pane labels
@@ -403,7 +428,8 @@ export class TimeChart {
 
   breakNear(x, g) {
     const br = (this.data.sim.breaks ?? []).find((b) => Math.abs(this.x(b.t, g) - x) < 6);
-    return br ? `<div class="tt-break">⋯ ${br.runs} runs skipped here (${fmtDuration(br.time)})</div>` : '';
+    if (!br) return '';
+    return `<div class="tt-break">// ${br.kind === 'time' ? `${fmtDuration(br.time)} of this step cut` : `${br.runs} runs cut (${fmtDuration(br.time)})`}</div>`;
   }
 
   hover(p) {

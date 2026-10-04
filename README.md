@@ -47,17 +47,19 @@ off only until the cell is precharged), initial charge, formation CC-CV, aging f
 optional **degassing**, capacity check cycles and a storage SOC. Steps get labels (Wetting, Aging, …) that show
 in the table and on the time axis; labels are not part of the Neware file.
 
-**Off-tester steps** (Pause, e.g. degassing) are shown on the time axis, and **Export splits the protocol into one
-file per part** (`name_part1.xml`, `name_part2.xml`, …). Run them in order on the same channel.
+**Off-tester steps** (Pause, e.g. degassing) are shown on the time axis. Export (choice next to the button):
+- **One file** (default): the pause is written as an End step, so the test stops there. After degassing, start
+  the same file again from the next step (the file's remark says which). A mid-file End is read back as a pause.
+- **Split at pauses**: one file per part (`name_part1.xml`, `name_part2.xml`, …), run in order on the same channel.
 
 **Start state** belongs to the protocol: a formation starts at 0 V, its part 2 starts charged. For an opened file
 the start is guessed from the first step (a discharge → 100 % SOC; a charge with lower protection off → 0 V)
 and can be changed under Start.
 
 **Full / Compressed** (run chart): Compressed shows the whole protocol with every loop cut down to its first
-2 runs, so the structure of a 30-day test is readable at a glance (formation and aging once, then e.g. 2 of the
-3 checkups and 2 of the 47 cycles in each outer pass). Dashed markers show where runs were cut (hover for how
-many and how long); the axis still shows real test time.
+2 runs and long steps (> 12 h, e.g. aging) cut to their first and last 2 h. Brackets above the plot show each loop
+(`×47 · 2 shown`), cuts are marked `//` on the time axis (hover for what was cut), and the axis still shows real
+test time.
 
 **Run past safety trips** (status line): off, the simulation stops where the channel would stop the test.
 On, it keeps going and records each trip, which is how you find the second and third bug in one pass.

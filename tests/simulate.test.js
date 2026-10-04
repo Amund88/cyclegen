@@ -162,13 +162,22 @@ describe('compressed view', () => {
     const d = makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 });
     const p = proto([aging, a, b, makeStep('Cycle', { target: a.id, count: 3 }), c, d, makeStep('Cycle', { target: c.id, count: 47 }), makeStep('Cycle', { target: a.id, count: 4 })]);
     const sim = simulate(p, { ...cell, initialSoc: 1 });
-    const z = compressSim(sim, 2);
+    const z = compressSim(sim, p.steps, 2);
     const kept = (i) => z.execs.filter((e) => e.stepIndex === i).length;
     expect(kept(0)).toBe(1);        // aging once
     expect(kept(1)).toBe(4);        // 2 outer x 2 inner
     expect(kept(4)).toBe(4);
     expect(z.breaks.length).toBeGreaterThan(0);
     const skippedRuns = z.breaks.reduce((s, x) => s + x.runs, 0);
+    // aging is shortened to its first and last 2 h
+    const ag = z.execs.find((e) => e.stepIndex === 0);
+    expect(ag.t1 - ag.t0).toBeCloseTo(4 * 3600, 0);
+    expect(z.breaks.some((b) => b.kind === 'time' && Math.abs(b.time - (3 * 86400 - 4 * 3600)) < 1)).toBe(true);
+    // brackets: outer ×4 shows 2, inner ×3 and ×47 show 2 in each shown outer pass
+    const br = (i) => z.loops.filter((l) => l.cycleIndex === i).map((l) => `${l.shown}/${l.count}@${l.depth}`);
+    expect(br(7)).toEqual(['2/4@0']);
+    expect(br(3)).toEqual(['2/3@1', '2/3@1']);
+    expect(br(6)).toEqual(['2/47@1', '2/47@1']);
     expect(skippedRuns + z.execs.length).toBe(sim.execs.length);
     expect(z.duration).toBeLessThan(sim.duration / 5);
     expect(z.tReal[z.tReal.length - 1]).toBeLessThanOrEqual(sim.duration);
@@ -176,6 +185,7 @@ describe('compressed view', () => {
   });
   it('returns null when nothing loops more than twice', async () => {
     const { compressSim } = await import('../src/core/compress.js');
-    expect(compressSim(simulate(proto([makeStep('Rest', { time: 60 })]), cell), 2)).toBeNull();
+    const q = proto([makeStep('Rest', { time: 60 })]);
+    expect(compressSim(simulate(q, cell), q.steps, 2)).toBeNull();
   });
 });
