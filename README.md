@@ -139,3 +139,7 @@ src/main.js    entry point: layout, charts, boot
 tests/         vitest: simulator, checks, Neware round-trip, parsing
 tools/oracle/  independent Python reference simulator + comparison script
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
