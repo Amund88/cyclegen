@@ -14,6 +14,10 @@ converted to C with the nominal capacity in the cell row. Amps are only used in 
 next to each value as a hint. In Inspect, file currents (A) are converted to C with the same capacity, so set
 the capacity of the cell the file was written for.
 
+**Check every file before it runs on a channel.** The simulation is a simple cell model and the checks catch
+common mistakes, not every mistake. Review currents, voltage cutoffs, safety limits and end conditions in BTS
+before starting a test. The software comes with no warranty (see [LICENSE](LICENSE)).
+
 ## Using it
 
 ```sh
