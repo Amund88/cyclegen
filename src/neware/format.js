@@ -1,7 +1,6 @@
 // Neware BTS7 step file (config version 15) read/write.
 //
-// Units in the file (with Head_Info/Scale = 1000), as used by the original
-// Python writer in reference/:
+// Units in the file (with Head_Info/Scale = 1000):
 //   voltage  0.1 mV   (V  x 1e4)
 //   current  uA       (A  x 1e6)
 //   time     ms       (s  x 1e3)

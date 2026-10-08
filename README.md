@@ -104,8 +104,8 @@ depends on the assumed starting SOC, which is in the side panel.
 
 ## Neware file format notes
 
-Written as BTS7 config version 15 with `Scale=1000`, using the unit scaling of the original Python writer
-(`reference/AW_Neware_Method_Writer.py`): voltage ×1e4 (0.1 mV), current ×1e6 (µA), time ×1e3 (ms),
+Written as BTS7 config version 15 with `Scale=1000`, with this unit scaling:
+voltage ×1e4 (0.1 mV), current ×1e6 (µA), time ×1e3 (ms),
 capacity Ah×3.6e9. All values are written as integers. CC steps use `Stop_Volt`; CV and CC-CV steps use
 `Volt` + `Stop_Curr` (+ `Curr` as the CC current / CV current limit). Loops use `Start_Step` (1-based) and
 `Cycle_Count`. The safety window and record conditions are written into every step; files with different
@@ -137,5 +137,5 @@ src/ui/        step table, time chart (SVG), labels
 src/app/       the app: state + persistence, render, edits + undo, simulation, files, events
 src/main.js    entry point: layout, charts, boot
 tests/         vitest: simulator, checks, Neware round-trip, parsing
-reference/     original Python writer, kept for unit provenance
+tools/oracle/  independent Python reference simulator + comparison script
 ```
