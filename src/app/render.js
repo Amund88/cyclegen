@@ -8,8 +8,9 @@ import { compressSim } from '../core/compress.js';
 import { fmtDuration, escapeHtml as esc } from '../core/format.js';
 import { renderTable, renderGlobalNotes, updateSelection, glyph } from '../ui/table.js';
 import { reasonText } from '../ui/describe.js';
+import { renderLibrary } from './library.js';
 import {
-  state, B, I, viewState, startOf, simCell, snapshotKey, isRange,
+  state, B, I, viewState, startOf, simCell, snapshotKey, isRange, cellOf, simOptions,
 } from './state.js';
 import { $, charts, preserveEdit, setHtml } from './dom.js';
 import { renderFormPanel } from './formation.js';
@@ -20,6 +21,7 @@ export function render() {
   $('#view-inspect').hidden = state.tab !== 'inspect';
   $('#actions-build').hidden = state.tab !== 'build';
   $('#actions-inspect').hidden = state.tab !== 'inspect';
+  renderLibrary();
   $('#btn-to-build').disabled = !I.file;
   renderCellRow();
   renderFormPanel();
@@ -57,7 +59,7 @@ function countText(issues, extra = 0) {
 }
 
 function renderCellRow() {
-  const c = state.cell;
+  const c = cellOf(state.tab);
   const editable = state.tab === 'build';
   const p = editable ? B.protocol : I.protocol;
   const set = (id, val) => { const n = $(id); if (n && document.activeElement !== n) { n.value = val; n.dataset.orig = val; } };
@@ -102,12 +104,13 @@ function renderStatus(v, S, sum, fileWarn) {
        <input class="remark" id="proto-remark" value="${esc(p.remark ?? '')}" data-orig="${esc(p.remark ?? '')}" placeholder="remark (written to the file)" aria-label="Remark" spellcheck="false">`
     : `<b class="mono">${esc(I.fileName)}</b><span class="sep">·</span><span class="muted filemeta" title="${esc(I.file.meta.remark ?? '')}">Neware v${esc(I.file.meta.version)}${I.file.meta.remark ? ` · “${esc(I.file.meta.remark)}”` : ''}</span>`;
   // after an edit the last result is for the previous protocol until the new one arrives
-  const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), state.options);
+  const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), simOptions('build'));
   const sumHtml = sum && !stale
     ? `<span class="muted"${S.sim.stopped === 'budget' ? ' title="Too long to simulate completely: this is how far the simulation got."' : ''}>${S.sim.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
     : (p.steps.length ? `<span class="muted">${S.issues.some((x) => x.code === 'sim-failed') ? 'simulation failed' : 'simulating…'}</span><span class="sep">·</span>` : '');
   setHtml($(`#status-${v}`), `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
     <span class="grow"></span>
+    ${!editable && p.steps.some((x) => x.fromEnd) ? `<label class="check" title="The file has an End step before its last step: the channel stops there. On: simulate as if it were restarted from the next step."><input type="checkbox" id="opt-restart-inspect"${I.restartAfterEnd ? ' checked' : ''}> Simulate as restarted after End</label>` : ''}
     <label class="check"><input type="checkbox" id="opt-safety-${v}"${state.options.ignoreSafety ? ' checked' : ''}> Run past safety trips</label>
     ${editable ? `<button class="link" id="btn-undo"${B.undo.length ? '' : ' disabled'}>Undo</button><button class="link" id="btn-redo"${B.redo.length ? '' : ' disabled'}>Redo</button>` : ''}`);
 }
@@ -135,11 +138,11 @@ function renderView(v) {
   renderGlobalNotes($(`#gnotes-${v}`), S.issues, fileWarn);
 
   // The table only depends on these; if none changed, only the selection did.
-  const key = [p, S.version ?? 0, S.sim, S.issues, state.cell, I.file];
+  const key = [p, S.version ?? 0, S.sim, S.issues, cellOf(v), I.file];
   const tableEl = $(`#table-${v}`);
   if (S.tableKey && key.every((x, k) => x === S.tableKey[k])) updateSelection(tableEl, p.steps, S.selected);
   else {
-    renderTable(tableEl, { protocol: p, sim: S.sim, issues: S.issues, selected: S.selected, cell: state.cell, editable, file: editable ? null : I.file });
+    renderTable(tableEl, { protocol: p, sim: S.sim, issues: S.issues, selected: S.selected, cell: cellOf(v), editable, file: editable ? null : I.file });
     S.tableKey = key;
   }
 
@@ -160,7 +163,7 @@ function renderView(v) {
     b.disabled = b.dataset.mode === 'compressed' && !S.compressed;
   });
   runChart.set({
-    sim: z ?? S.sim, steps: p.steps, rev: S.version, cell: state.cell, safety: p.safety, issues, selected: idx,
+    sim: z ?? S.sim, steps: p.steps, rev: S.version, cell: cellOf(v), safety: p.safety, issues, selected: idx,
     empty: !p.steps.length ? 'Add a step to see the protocol on a time axis.'
       : S.sim ? 'The run stops at t = 0 — see the notes above.' : 'Simulating…',
   });
@@ -205,7 +208,7 @@ export function renderDetail(v, selIdx) {
   if (msg) {
     setHtml(head, label);
     cap.textContent = '';
-    ch.set({ sim: null, steps: p.steps, cell: state.cell, safety: p.safety, issues: [], selected: [], empty: msg });
+    ch.set({ sim: null, steps: p.steps, cell: cellOf(v), safety: p.safety, issues: [], selected: [], empty: msg });
     return;
   }
   S.detailPass = Math.min(Math.max(1, S.detailPass), runs.length);
@@ -217,10 +220,10 @@ export function renderDetail(v, selIdx) {
   const d = ex.t1 - ex.t0;
   const pad = Math.max(d * 0.08, 30);
   ch.set({
-    sim: S.sim, steps: p.steps, rev: S.version, cell: state.cell, safety: p.safety, issues: S.issues, selected: [i],
+    sim: S.sim, steps: p.steps, rev: S.version, cell: cellOf(v), safety: p.safety, issues: S.issues, selected: [i],
     view: [Math.max(0, ex.t0 - pad), Math.min(S.sim.duration, ex.t1 + pad)], focusStep: i,
   });
-  const ah = Math.abs(ex.socEnd - ex.socStart) * state.cell.capacityAh;
+  const ah = Math.abs(ex.socEnd - ex.socStart) * cellOf(v).capacityAh;
   cap.innerHTML = `<b>${fmtDuration(d, { precise: true })}</b> · ended by <b class="${ex.reason.startsWith('safety') || ex.reason === 'runaway' ? 'bad' : ''}">${esc(reasonText(ex.reason))}</b> at ${ex.vEnd.toFixed(3)} V
     · SOC ${socText(ex.socStart)} → ${socText(ex.socEnd)} · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
 }

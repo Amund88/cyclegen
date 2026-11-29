@@ -1,0 +1,63 @@
+{
+  "name": "Example_CycleLife_NMC_3Ah",
+  "cell": {
+    "chemistry": "NMC",
+    "capacityAh": 3
+  },
+  "start": {
+    "soc": "100%"
+  },
+  "steps": [
+    {
+      "type": "CC_DChg",
+      "label": "Checkup",
+      "rate": "C/3",
+      "volt": 2.5
+    },
+    {
+      "type": "Rest",
+      "time": "30m"
+    },
+    {
+      "type": "CCCV_Chg",
+      "rate": "C/3",
+      "volt": 4.2,
+      "stopRate": "C/20"
+    },
+    {
+      "type": "Rest",
+      "time": "30m"
+    },
+    {
+      "type": "CC_DChg",
+      "label": "Cycling",
+      "rate": 1,
+      "volt": 2.5
+    },
+    {
+      "type": "Rest",
+      "time": "10m"
+    },
+    {
+      "type": "CCCV_Chg",
+      "rate": 0.5,
+      "volt": 4.2,
+      "stopRate": "C/20"
+    },
+    {
+      "type": "Rest",
+      "time": "10m"
+    },
+    {
+      "type": "Cycle",
+      "target": "Cycling",
+      "count": 100
+    },
+    {
+      "type": "Cycle",
+      "target": "Checkup",
+      "count": 5
+    }
+  ],
+  "notes": "Example from the spec reference. Edit freely or delete."
+}

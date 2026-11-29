@@ -21,6 +21,8 @@ export const state = {
   },
   inspect: {
     file: null, fileName: '', protocol: null, sim: null, issues: [], selected: new Set(), error: '', detailPass: 1,
+    cell: null, // the opened file's own cell (a copy of the Build cell when opened), so inspecting never rescales the Build draft
+    restartAfterEnd: false, // simulate past a mid-file End step as if the channel were restarted
   },
 };
 export const B = state.build;
@@ -90,11 +92,17 @@ export function save() {
 
 // Where the simulated cell starts belongs to the protocol (or opened file), not
 // to the cell: a formation starts at 0 V, its part 2 starts charged.
-export const startOf = (v) => viewState(v).protocol?.start ?? { empty: false, soc: state.cell.initialSoc };
+// Each view has its own cell: Build's is state.cell, an opened file has I.cell.
+export const cellOf = (v) => (v === 'inspect' && I.cell ? I.cell : state.cell);
+export const startOf = (v) => viewState(v).protocol?.start ?? { empty: false, soc: cellOf(v).initialSoc };
 export function simCell(v) {
   const st = startOf(v);
-  return { ...state.cell, startEmpty: !!st.empty, initialSoc: Number.isFinite(st.soc) ? st.soc : state.cell.initialSoc };
+  const c = cellOf(v);
+  return { ...c, startEmpty: !!st.empty, initialSoc: Number.isFinite(st.soc) ? st.soc : c.initialSoc };
 }
+// Simulation options per view. In Build a pause (even one read from an End step) is a
+// planned stop the user restarts from; in Inspect an End step stops the run unless asked.
+export const simOptions = (v) => ({ ...state.options, restartAfterEnd: v === 'build' ? true : !!I.restartAfterEnd });
 // What a simulation result was computed for (to tell when it is stale).
 export const snapshotKey = (p, c, o) => JSON.stringify([p, c, o]);
 

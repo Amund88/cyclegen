@@ -19,6 +19,15 @@ export const STEP_TYPES = {
   Unknown:   { label: 'Unsupported',  short: '?',      kind: 'unknown', code: null },
 };
 
+// Names of Neware step codes the app doesn't model (kept as-is, skipped in the simulation).
+// From NewareNDA's state_dict (the status codes in BTS data files), which agrees with the
+// codes above for every type both list; not checked against a BTS step file.
+export const OTHER_CODES = {
+  8: 'CP discharge', 9: 'CP charge', 10: 'CR discharge', 13: 'Pause', 16: 'Pulse', 17: 'SIM',
+  21: 'Control', 22: 'OCV', 26: 'CP-CV discharge', 27: 'CP-CV charge',
+};
+export const codeName = (code) => (OTHER_CODES[code] ? `${OTHER_CODES[code]} (Neware type ${code})` : `Neware type ${code}`);
+
 export const CODE_TO_TYPE = Object.fromEntries(
   Object.entries(STEP_TYPES).filter(([, d]) => d.code != null).map(([k, d]) => [d.code, k]),
 );
@@ -56,6 +65,11 @@ export const isCurrentStep = (type) => {
   return k === 'chg' || k === 'dchg';
 };
 export const isCharge = (type) => STEP_TYPES[type]?.kind === 'chg';
+// Repeat count as the tester and the simulation both use it: whole runs, >= 1.
+export const loopCount = (step) => {
+  const n = Math.floor(Number(step?.count));
+  return Number.isFinite(n) && n >= 1 ? n : null;
+};
 export const usesCV = (type) => type.startsWith('CV_') || type.startsWith('CCCV_');
 
 let counter = 0;
@@ -144,6 +158,29 @@ export function duplicateSteps(steps) {
   return copies;
 }
 
+// Every value stored relative to nominal capacity: step currents (C), capacity limits
+// (fraction of nominal), current safety limits (C) and record-on-current steps (C).
+const relativeValues = (p) => {
+  const out = [];
+  const at = (obj, key) => { if (obj && Number.isFinite(obj[key]) && obj[key] !== 0) out.push([obj, key]); };
+  for (const s of p.steps ?? []) {
+    at(s, 'rate'); at(s, 'stopRate'); at(s, 'cap');
+    at(s.safety, 'cUpper'); at(s.record, 'curr');
+  }
+  at(p.safety, 'cUpper');
+  at(p.record, 'curr');
+  return out;
+};
+export const hasRelativeValues = (p) => relativeValues(p).length > 0;
+
+// Capacity changes from `from` to `to` Ah but the amps (and Ah) must stay what they
+// were: multiply every capacity-relative value by from/to. Mutates p.
+export function keepAmps(p, from, to) {
+  const k = from / to;
+  for (const [obj, key] of relativeValues(p)) obj[key] = +(obj[key] * k).toPrecision(9);
+  return p;
+}
+
 // Split a protocol into the files a tester actually runs: one per stretch
 // between Pause steps. Returns [{ protocol, pause }] where pause is the Pause
 // step that ends the part (null for the last part).
@@ -166,7 +203,9 @@ export function splitAtPauses(protocol) {
 // from its first current step: a discharge means a charged cell; a charge with
 // lower-voltage protection switched off means a fresh cell at 0 V.
 export function inferStart(protocol, fallbackSoc) {
-  const first = protocol.steps.find((s) => isCurrentStep(s.type));
+  // from the file's start step on: steps before it never run
+  const at = protocol.startId != null ? indexOfId(protocol.steps, protocol.startId) : -1;
+  const first = protocol.steps.slice(Math.max(at, 0)).find((s) => isCurrentStep(s.type));
   if (!first) return { empty: false, soc: fallbackSoc };
   if (STEP_TYPES[first.type].kind === 'dchg') return { empty: false, soc: 1 };
   const win = first.safety ?? protocol.safety ?? {};

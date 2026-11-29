@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: cycle-life-export
+expected_outcome: |
+  A Neware .xml step file for a 2.5 Ah NMC cell, 2.75-4.2 V: C/3 checkup, then 5 x (100 cycles of 1C discharge /
+  0.5C CC-CV charge to C/20 with 10 min rests + checkup), currents in amps for 2.5 Ah, with a short summary and a
+  reminder to review it in BTS before running.

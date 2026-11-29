@@ -11,8 +11,14 @@ Problems are listed as notes directly under the step they belong to and marked o
 
 All currents are **C-rates relative to the cell**: enter `0.5`, `C/3`, or even `1.5A` / `150mA` and it is
 converted to C with the nominal capacity in the cell row. Amps are only used in the exported file and shown
-next to each value as a hint. In Inspect, file currents (A) are converted to C with the same capacity, so set
-the capacity of the cell the file was written for.
+next to each value as a hint. Changing the capacity in Build asks whether to **keep the amps** (C-rates change)
+or **keep the C-rates** (the exported amps change); either way it is one undo step.
+
+Inspect has its own cell row (it starts as a copy of the Build cell and is kept for the next file you open), so
+inspecting a file never touches the Build draft. File currents (A) are
+converted to C with that capacity, so set the cell the file was written for; a note warns when the file's
+voltages or currents don't fit the cell row (and offers a built-in chemistry whose window matches).
+**Edit in Build** takes the file's cell along, so the exported amps are the file's.
 
 **Check every file before it runs on a channel.** The simulation is a simple cell model and the checks catch
 common mistakes, not every mistake. Review currents, voltage cutoffs, safety limits and end conditions in BTS
@@ -30,7 +36,7 @@ npm run build
 **Build**
 
 - The table is the editor. Click a value and type; `Enter` commits and moves down, `↑`/`↓` move between rows,
-  `Esc` reverts. Time accepts `90s`, `30m`, `1h30m`, `2d`, `1:30:00`; capacity limits are % of nominal.
+  `Esc` reverts. Time accepts `90s`, `30m`, `1h30m`, `2d`, `1:30:00` (h:m:s; `1:30` is rejected as ambiguous); capacity limits are % of nominal.
 - Add steps with the links under the table (inserted after the selected row). Change a step's type with its
   type menu; values that still apply are kept.
 - Row actions on hover: move up/down, duplicate, delete. Keyboard: `Del`, `Ctrl+D`, `Alt+↑/↓` to move,
@@ -56,6 +62,7 @@ in the table and on the time axis; labels are not part of the Neware file.
 **Off-tester steps** (Pause, e.g. degassing) are shown on the time axis. Export (choice next to the button):
 - **One file** (default): the pause is written as an End step, so the test stops there. After degassing, start
   the same file again from the next step (the file's remark says which). A mid-file End is read back as a pause.
+  In Inspect the simulation stops at it, like the channel; **Simulate as restarted after End** shows the rest.
 - **Split at pauses**: one file per part (`name_part1.xml`, `name_part2.xml`, …), run in order on the same channel.
 
 **Start state** belongs to the protocol: a formation starts at 0 V, its part 2 starts charged. For an opened file
@@ -69,6 +76,34 @@ test time.
 
 **Run past safety trips** (status line): off, the simulation stops where the channel would stop the test.
 On, it keeps going and records each trip, which is how you find the second and third bug in one pass.
+
+## Agent use (talk to an AI, get a protocol)
+
+`tools/cyclegen.mjs` runs the same model, simulator, checks and Neware writer without the browser, so an AI agent
+can build a protocol from a conversation, check it, show it and write the file:
+
+```sh
+node tools/cyclegen.mjs formation --capacity 5 --chemistry LFP --set degas=true -o protocols/formation.json
+node tools/cyclegen.mjs check  protocols/formation.json        # report: test time, per-step runs/end reasons, issues
+node tools/cyclegen.mjs plot   protocols/formation.json        # formation.html: V/I plot, checks, step table
+node tools/cyclegen.mjs export protocols/formation.json -o out # Neware .xml; refused while the check has errors
+node tools/cyclegen.mjs inspect some_file.xml --capacity 3     # explain a file + a spec that exports it back unchanged
+```
+
+The input is a **protocol spec** (JSON): the cell (capacity required), steps with friendly values (`"C/3"`, `"1.5A"`,
+`"30m"`, `"80%"`) and loops that point at a step's name, label or number. Unknown keys and fields a step type
+doesn't use are refused, so a typo fails instead of vanishing. Format: `.claude/skills/neware-protocol/references/spec.md`.
+The skill `.claude/skills/neware-protocol/` tells Claude how to use all of this in a conversation (ask for the cell
+first, check, plot, summarize, export only when asked). Code: `src/agent/` (spec, report, static SVG/HTML plot).
+**Protocol library.** `protocols/*.json` is shared by the agent and the app. In `npm run dev` the Build tab lists
+it under **Library…** (opening a spec also sets the cell), **Save to library** writes the draft back as a spec,
+and a spec the agent writes or changes shows up in the app straight away (if it is the one open, the app offers
+the new version). A save never silently overwrites a file that changed on disk since it was opened. The dev
+server provides this (`tools/protocol-library.mjs`); a built, static app has no library.
+
+The skill is part of the app: it is versioned with the code, and `tests/skill.test.js` fails if its examples, step
+types, formation options, chemistries or commands drift from what the code does. Claude Code picks it up when it is
+opened in this folder; its test cases are in `.claude/skills/neware-protocol/evals/`.
 
 ## What the checks catch
 
@@ -118,19 +153,49 @@ GB2312, so text is written as ASCII: accents are dropped (`før` → `for`) and 
 references. Opened files are read as UTF-8 if valid, otherwise as GB18030.
 
 Importing a file and exporting it again keeps what the model doesn't represent: pulse and simulation
-definitions, Pow/RI/DV limits, `Param1`, extra protections (current lower, delay times, …), Creator and Remark.
-Unsupported step types are kept as-is and skipped in the simulation.
+definitions, Pow/RI/DV limits, `Param1`, extra protections (current lower, delay times, …), Creator, Remark,
+`PN`, `SCQ`, `Operate` and the start step (`Head_Info/Start_Step`, which the simulation also starts from).
+Anything else the reader doesn't know is kept as raw XML and written back in the same container: Aux
+(auxiliary channel, e.g. temperature) limits and protections, unknown fields and attributes, and blocks next
+to `Head_Info`/`Step_Info`. None of it is simulated or checked: opening such a file warns, the affected steps get
+a note, and the export message lists them. Unknown fields come back at the end of their container rather than
+in their original position. Known fields on a step type that doesn't use them (a `Volt` on a Rest, a `Time` on
+a loop step, values on End steps) are kept raw the same way. A CC step's cutoff is only `Stop_Volt`: a `Volt` on
+a CC step is kept but not trusted as a cutoff, so the step is checked as having none. `Scale` and the config
+`version`/`type` are written back as read (values are still read and written assuming `Scale` 1000, which is
+flagged). Extra attributes on known fields can't be kept and are reported when the file is opened.
+Unsupported step types are kept as-is and skipped in the simulation. A file with the same `StepN` tag twice is
+refused.
 
 Not expressible in a version-15 step file: stopping on a capacity criterion such as "end when a checkup
 delivers < 70 % of the first checkup". BTS 7.6 IF conditions only cover voltage, time, temperature and current.
 BTS 8/9 can do it with Set (store DischargeAh in User1/User2) plus an Expression jump (e.g.
 `User2-0.7*User1 < 0` → End) in a later step; this app does not write BTS 8 files yet.
 
-Still to confirm against BTS itself:
+What is known about the open points (searched November 2026; no public step-file spec or BTS-written step file
+was found):
 
-- whether `Cycle_Count = N` means N runs in total (assumed) or N repeats after the first;
-- the `Cap` limit unit;
-- whether a `Curr` value on a pure CV step is honoured as a current limit.
+- **Step codes.** NewareNDA's table of status codes in BTS *data* files
+  ([`dicts.py`](https://github.com/Solid-Energy-Systems/NewareNDA/blob/master/NewareNDA/dicts.py)) matches the
+  app's codes for every type both list (1–5, 7) and gives 19 = CV_DChg, 20 = CCCV_DChg, as assumed here. It also
+  names codes the app keeps but doesn't model (8/9 CP, 10 CR, 13 Pause, 16 Pulse, 17 SIM, 21 Control, 22 OCV,
+  26/27 CP-CV); Inspect shows those names. Strong evidence, but from data files, not step files.
+- **`Curr` on CV steps.** The BTS 7.6 manual (section 3.2) says the Current column "limits the maximum current
+  output value of the channel in the CVC step". Its CV discharge example adds that without a current "the
+  starting current ... may reach the full scale current". That supports reading `Curr` as a current limit on CV
+  steps. The manual has no example of a pure CV *charge*.
+- **`Cycle_Count`.** Not settled. The BTS 7.6 manual says a cycle step set to 5 means the block "will be
+  performed 5 times", which suggests N runs in total (as assumed), but it doesn't say so outright.
+- **`Cap` unit.** Not settled: the manuals don't say how the capacity limit is stored. ×3.6e9 (µA·s) is consistent
+  with the time and current units, but unconfirmed.
+
+Still to confirm against BTS itself: the `Cycle_Count` meaning, the `Cap` unit, `Curr` on a pure CV charge, and
+the step codes in a step file.
+
+`examples/bts-check.xml` (written by `node tools/bts-check.mjs`) answers all four in about 40 minutes on a 1 Ah
+cell at 30–70 % SOC: open it in BTS and check the step names, run it, then compare the data with the notes at the
+top of `tools/bts-check.mjs`. Also save the file from BTS and drop the saved copy into `tests/fixtures/bts/`:
+every file there is round-trip tested (`npm test`), which checks the reader against a file BTS itself wrote.
 
 ## Layout
 
@@ -140,7 +205,9 @@ src/neware/    Neware XML read/write
 src/ui/        step table, time chart (SVG), labels
 src/app/       the app: state + persistence, render, edits + undo, simulation, files, events
 src/main.js    entry point: layout, charts, boot
-tests/         vitest: simulator, checks, Neware round-trip, parsing
+src/agent/     headless interface for agents: protocol spec, report, static plot
+tests/         vitest: simulator, checks, Neware round-trip, parsing, agent CLI
+tools/cyclegen.mjs  command line: check / plot / export / inspect / formation
 tools/oracle/  independent Python reference simulator + comparison script
 ```
 

@@ -2,9 +2,10 @@
 // read-only with the raw file values in Inspect. Issues sit as notes directly
 // under the step they belong to; simulated runs/duration/end reason on the right.
 
-import { STEP_TYPES, loopLevels, indexOfId, usesCV } from '../core/protocol.js';
+import { STEP_TYPES, loopLevels, indexOfId, usesCV, codeName } from '../core/protocol.js';
 import { fmtDuration, fmtRate, fmtAmps, escapeHtml as esc } from '../core/format.js';
 import { reasonText } from './describe.js';
+import { CHEMISTRIES } from '../core/cell.js';
 
 export const ADD_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CCCV_Chg', 'CCCV_DChg', 'CV_Chg', 'CV_DChg', 'Cycle', 'Pause'];
 export const EDIT_KEYS = ['rate', 'volt', 'stopRate', 'time', 'cap'];
@@ -97,6 +98,9 @@ export function renderTable(el, ctx) {
     return keys.filter((k) => f.rawLimit[k] != null).map((k) => `${k}=${f.rawLimit[k]}`).join(' ');
   };
   const sub = (txt) => (file ? `<span class="sub">${txt || '&nbsp;'}</span>` : '');
+  // the file's start step (Head_Info Start_Step) and steps carrying Aux settings from the file
+  const startTag = (s) => (protocol.startId === s.id ? ' <span class="tag" title="Execution starts at this step (the file’s start step)">start</span>' : '');
+  const auxTag = (s) => (s.keep?.xml && ['Record/Aux', 'Limit/Aux', 'Protect/Aux'].some((p) => s.keep.xml[p]) ? ' <span class="bad">+Aux</span>' : '');
 
   const input = (step, key, { required = false, hint = '', cls = '' } = {}) => {
     const val = fieldText(step, key);
@@ -179,7 +183,7 @@ export function renderTable(el, ctx) {
     } else if (s.type === 'Unknown' || s.type === 'End') {
       const rawAll = f ? Object.entries(f.rawLimit).map(([k, v]) => `${k}=${v}`).join(' ') : '';
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
-        <td class="name" style="padding-left:${pad}px">${s.type === 'End' ? 'End' : `Neware type ${esc(s.code)}`}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
+        <td class="name" style="padding-left:${pad}px">${s.type === 'End' ? 'End' : esc(codeName(s.code))}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td colspan="5" class="muted">${s.type === 'End' ? 'stops the test' : 'not supported — skipped in the simulation'}${sub(rawAll)}</td>
         <td class="sim first num">${dash}</td><td class="sim">${dash}</td><td class="sim">${dash}</td>${actions}</tr>`;
     } else {
@@ -189,7 +193,7 @@ export function renderTable(el, ctx) {
         : esc(def.label);
       const ccNoCut = f && (s.type === 'CC_Chg' || s.type === 'CC_DChg') && !Number.isFinite(s.volt);
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
-        <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
+        <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${startTag(s)}${sub(f ? `Step_Type=${f.code}${auxTag(s)}` : '')}</td>${labelCell(s)}
         <td class="num">${valueCell(s, i, 'rate', use.rate)}${sub(raw(i, ['Curr']))}</td>
         <td class="num">${valueCell(s, i, 'volt', use.volt)}${sub(ccNoCut ? '<span class="bad">Stop_Volt not set</span>' : raw(i, ['Volt', 'Stop_Volt']))}</td>
         <td class="num">${valueCell(s, i, 'stopRate', use.stopRate)}${sub(raw(i, ['Stop_Curr']))}</td>
@@ -216,7 +220,7 @@ export function renderTable(el, ctx) {
 // Notes that belong to no single step (safety window, record density, file warnings).
 export function renderGlobalNotes(el, issues, extra = []) {
   const list = [...extra, ...issues.map((x, k) => ({ ...x, k })).filter((x) => x.stepIndex == null)];
-  el.innerHTML = list.length ? list.map((x) => `<div class="gnote note-${x.severity}"${x.k != null ? ` data-issue="${x.k}"` : ''}>${glyph(x.severity)}<span>${esc(x.message)}</span></div>`).join('') : '';
+  el.innerHTML = list.length ? list.map((x) => `<div class="gnote note-${x.severity}"${x.k != null ? ` data-issue="${x.k}"` : ''}>${glyph(x.severity)}<span>${esc(x.message)}</span>${x.chemistry ? ` <button class="link" data-chem="${esc(x.chemistry)}">Use ${esc(CHEMISTRIES[x.chemistry]?.label ?? x.chemistry)} window</button>` : ''}</div>`).join('') : '';
   el.hidden = !list.length;
 }
 

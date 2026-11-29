@@ -18,6 +18,25 @@ export function toast(msg, kind = '') {
   toast.timer = setTimeout(() => { t.hidden = true; }, 4200);
 }
 
+// A small modal with labelled choices (window.confirm only offers OK/Cancel).
+// Resolves to the chosen index, or null when dismissed with Esc.
+export function choose(message, options) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'choose';
+    d.innerHTML = `<p>${esc(message)}</p><div class="choose-actions">${options.map((o, k) => `<button class="btn${k === 0 ? ' primary' : ''}" data-k="${k}">${esc(o)}</button>`).join('')}</div>`;
+    let result = null;
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]');
+      if (b) { result = Number(b.dataset.k); d.close(); }
+    });
+    d.addEventListener('close', () => { d.remove(); resolve(result); });
+    document.body.append(d);
+    if (typeof d.showModal === 'function') d.showModal();
+    else { d.remove(); resolve(null); } // no <dialog> support: treat as cancelled
+  });
+}
+
 // Re-render without losing the user's place: focus, caret and any half-typed value.
 export function preserveEdit(fn) {
   const a = document.activeElement;
@@ -73,6 +92,8 @@ export function buildLayout(root) {
     <div class="actions" id="actions-build">
       <select id="example" aria-label="Load example"><option value="">Load example…</option>
         ${Object.entries(EXAMPLES).filter(([k]) => k !== 'buggy').map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('')}</select>
+      <select id="library" aria-label="Protocol library (protocols/ folder)" hidden></select>
+      <button class="btn" id="btn-save-lib" hidden>Save to library</button>
       <button class="btn" id="btn-import">Import XML</button>
       <select id="export-mode" aria-label="Export with pauses" hidden><option value="single">One file</option><option value="split">Split at pauses</option></select>
       <button class="btn primary" id="btn-export">Export XML</button>

@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest"
+    "test": "vitest",
+    "cyclegen": "node tools/cyclegen.mjs"
   },
   "devDependencies": {
     "jsdom": "^29.1.1",

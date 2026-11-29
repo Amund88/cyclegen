@@ -16,13 +16,15 @@ export function fmtDuration(seconds, { precise = false, parts: maxParts = 2 } = 
   return parts.join(' ');
 }
 
-// Accepts "1h30m", "90m", "45 s", "2d", "1:30:00", "1:30" (m:s) or plain seconds.
+// Accepts "1h30m", "90m", "45 s", "2d", "1:30:00" (h:m:s) or plain seconds.
+// "1:30" is rejected: it reads as 1 h 30 min to some and 1 min 30 s to others.
 export function parseDuration(text) {
   if (text == null) return null;
   const str = String(text).trim().toLowerCase().replace(/(\d),(\d)/g, '$1.$2');
   if (str === '') return null;
   if (/^\d+(\.\d+)?$/.test(str)) return parseFloat(str);
-  if (/^\d+(:\d{1,2}){1,2}(\.\d+)?$/.test(str)) {
+  if (/^\d+:\d{1,2}(\.\d+)?$/.test(str)) return NaN;
+  if (/^\d+(:\d{1,2}){2}(\.\d+)?$/.test(str)) {
     const parts = str.split(':').map(Number);
     return parts.reduce((acc, p) => acc * 60 + p, 0);
   }

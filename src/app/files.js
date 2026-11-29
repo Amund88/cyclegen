@@ -3,9 +3,9 @@
 import { inferStart, cloneProtocol } from '../core/protocol.js';
 import { lint } from '../core/lint.js';
 import { simulate } from '../core/simulate.js';
-import { readNeware, fileToProtocol, exportFiles } from '../neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, describeKeep } from '../neware/format.js';
 import {
-  state, B, simCell, snapshotKey,
+  state, B, simCell, snapshotKey, simOptions,
 } from './state.js';
 import { toast } from './dom.js';
 import { replaceProtocol } from './edits.js';
@@ -51,17 +51,24 @@ export function exportBuild() {
   if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
   // The last background result may predate the latest edit: check what is being exported.
   const cell = simCell('build');
-  const fresh = B.lintedFor === snapshotKey(p, cell, state.options);
-  const issues = fresh ? B.issues : lint(p, cell, simulate(cloneProtocol(p), cell, state.options));
+  const opts = simOptions('build');
+  const fresh = B.lintedFor === snapshotKey(p, cell, opts);
+  const issues = fresh ? B.issues : lint(p, cell, simulate(cloneProtocol(p), cell, opts));
   const errors = issues.filter((x) => x.severity === 'error').length;
   if (errors && !window.confirm(`This protocol has ${errors} error${errors > 1 ? 's' : ''}. Export anyway?`)) return;
   const files = exportFiles(p, state.cell);
   files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
   const labelNote = p.steps.some((x) => x.label) ? ' Step labels are not part of the Neware file.' : '';
+  // Settings kept from an imported file that the app neither models nor checks.
+  const kept = p.steps.map((x, i) => (describeKeep(x).length ? i + 1 : 0)).filter(Boolean);
+  const fileLevel = p.fileMeta?.extraXml ? ' and file-level settings' : '';
+  const keptNote = kept.length || fileLevel
+    ? ` The file keeps unmodelled settings from the imported file${kept.length ? ` on step${kept.length > 1 ? 's' : ''} ${kept.join(', ')}` : ''}${fileLevel} — check them in BTS.`
+    : '';
   // one-file mode only: there each pause is an End step the test stops at
   const stops = p.exportMode === 'split' ? [] : p.steps.map((x, i) => (x.type === 'Pause' && i < p.steps.length - 1 ? i + 1 : 0)).filter(Boolean);
   const stopNote = stops.length ? ` It stops at step${stops.length > 1 ? 's' : ''} ${stops.length > 1 ? `${stops.slice(0, -1).join(', ')} and ${stops[stops.length - 1]}` : stops[0]}; restart it each time from the step after.` : '';
   toast((files.length > 1
     ? `Exported ${files.length} files: ${files.map((f) => f.name).join(', ')} — run them in order.`
-    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.${stopNote}`) + labelNote);
+    : `Exported ${files[0].name} — currents written in A at ${state.cell.capacityAh} Ah.${stopNote}`) + labelNote + keptNote);
 }

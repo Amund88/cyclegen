@@ -71,7 +71,7 @@ button, input, select { font: inherit; color: inherit; }
 .actions .btn { flex: none; }
 /* the example menu is as wide as its longest name unless capped; let it shrink first */
 .actions select { height: 26px; border: 1px solid #d4d4d4; border-radius: 4px; background: #fff; padding: 0 6px; font-size: 12.5px; min-width: 0; flex: 0 1 auto; }
-#example { width: 200px; }
+#example, #library { width: 200px; }
 
 /* ---------- cell row ---------- */
 .cellrow {
@@ -333,3 +333,10 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
   .brand { display: none; }
   .actions .btn { padding-left: 8px; padding-right: 8px; }
 }
+
+/* labelled-choice modal (capacity change) */
+dialog.choose { border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; max-width: 460px; background: var(--bg); }
+dialog.choose::backdrop { background: rgba(0, 0, 0, 0.25); }
+dialog.choose p { margin: 0 0 14px; line-height: 1.45; }
+.choose-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.steps .tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; font-size: 10px; line-height: 14px; vertical-align: 1px; }

@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+// Smoke test of the app itself (DOM, state, events): boots main.js in jsdom and
+// drives the paths that only exist in the UI. No Worker in jsdom, so simulations run inline.
+import {
+  describe, it, expect, beforeAll,
+} from 'vitest';
+import { readFileSync } from 'fs';
+
+const tick = (ms = 150) => new Promise((r) => { setTimeout(r, ms); });
+let app;
+
+beforeAll(async () => {
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+  // jsdom has <dialog> without showModal: answer each choice with the button queued in `answers`.
+  globalThis.answers = [];
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    const k = globalThis.answers.shift();
+    setTimeout(() => {
+      if (k == null) this.dispatchEvent(new Event('close'));
+      else this.querySelector(`[data-k="${k}"]`).click();
+    });
+  };
+  HTMLDialogElement.prototype.close = function close() { this.dispatchEvent(new Event('close')); };
+  localStorage.clear();
+  document.body.innerHTML = '<div id="app"></div><div id="toast" hidden></div>';
+  await import('../src/main.js');
+  app = {
+    state: await import('../src/app/state.js'),
+    sim: await import('../src/app/simulation.js'),
+    edits: await import('../src/app/edits.js'),
+  };
+  await tick();
+});
+
+// The Formation example with an Aux protection on step 2 and Start_Step = 2 (the 0 V precharge, so nothing trips).
+const file = () => readFileSync('examples/Formation_cycling.xml', 'utf8')
+  .replace(/(<Step2 [\s\S]*?<Protect>[\s\S]*?<\/Main>\s*)<Aux \/>/, '$1<Aux><Temp><Upper Is_Select="1" Value="600" /></Temp></Aux>')
+  .replace('<Start_Step Value="1" />', '<Start_Step Value="2" />');
+
+describe('app', () => {
+  it('boots with the formation example and simulates it', () => {
+    const { B } = app.state;
+    expect(B.protocol.steps.length).toBeGreaterThan(5);
+    expect(B.sim).not.toBeNull();
+    expect(document.querySelector('#table-build').innerHTML).toContain('<table');
+  });
+
+  it('Inspect shows kept Aux settings, the start step and the mid-file End', async () => {
+    const { state, I } = app.state;
+    state.tab = 'inspect';
+    app.sim.openFileText(file(), 'f.xml');
+    await tick();
+    const table = document.querySelector('#table-inspect').innerHTML;
+    expect(table).toContain('+Aux');
+    expect(table).toContain('class="tag"');
+    expect(document.querySelector('#gnotes-inspect').textContent).toMatch(/auxiliary-channel \(Aux\)/);
+    expect(I.sim.stopped).toBe('end-mid');
+    const toggle = document.querySelector('#opt-restart-inspect');
+    expect(toggle).not.toBeNull();
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(I.sim.stopped).toBe('end');
+  });
+
+  it('a capacity change in Inspect leaves the Build draft alone', async () => {
+    const { state, I } = app.state;
+    state.tab = 'inspect';
+    const build = state.cell.capacityAh;
+    await app.edits.updateCell({ capacityAh: 5 });
+    await tick();
+    expect(I.cell.capacityAh).toBe(5);
+    expect(state.cell.capacityAh).toBe(build);
+    expect(document.querySelector('#c-capacityAh').value).toBe('5');
+  });
+
+  it('Edit in Build takes the file and its cell in one undo step', async () => {
+    const { state, B, I } = app.state;
+    document.querySelector('#btn-to-build').click();
+    await tick();
+    expect(state.tab).toBe('build');
+    expect(state.cell.capacityAh).toBe(5);
+    expect(B.protocol.steps.length).toBe(I.protocol.steps.length);
+    app.edits.actions.undo();
+    await tick();
+    expect(state.cell.capacityAh).toBe(3);
+    app.edits.actions.redo();
+    await tick();
+    expect(state.cell.capacityAh).toBe(5);
+  });
+
+  it('a Build capacity change asks: keep amps, keep C-rates, or cancel', async () => {
+    const { state, B } = app.state;
+    state.tab = 'build';
+    const step = () => B.protocol.steps.find((s) => s.rate > 0);
+    const amps = () => step().rate * state.cell.capacityAh;
+    const a0 = amps();
+    globalThis.answers.push(2); // Cancel
+    await app.edits.updateCell({ capacityAh: 10 });
+    expect(state.cell.capacityAh).toBe(5);
+    globalThis.answers.push(0); // Keep amps
+    await app.edits.updateCell({ capacityAh: 10 });
+    expect(state.cell.capacityAh).toBe(10);
+    expect(amps()).toBeCloseTo(a0, 9);
+    const r = step().rate;
+    globalThis.answers.push(1); // Keep C-rates
+    await app.edits.updateCell({ capacityAh: 2 });
+    expect(step().rate).toBe(r);
+    app.edits.actions.undo();
+    await tick();
+    expect(state.cell.capacityAh).toBe(10);
+  });
+
+  it('rejects an ambiguous time in the table', async () => {
+    const { B } = app.state;
+    const rest = B.protocol.steps.find((s) => s.type === 'Rest');
+    const input = document.querySelector(`#f-${rest.id}-time`);
+    const before = rest.time;
+    input.value = '1:30';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(rest.time).toBe(before);
+    expect(document.querySelector('#toast').textContent).toMatch(/ambiguous/);
+  });
+});

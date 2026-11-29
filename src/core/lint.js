@@ -2,8 +2,10 @@
 // what the simulated run actually did (end reasons, SOC, safety trips).
 // Every issue: { severity: 'error'|'warn'|'info', code, message, stepIndex?, t? }
 
-import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans } from './protocol.js';
+import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans, codeName } from './protocol.js';
 import { fmtDuration, fmtRate, fmtVolt, toAscii } from './format.js';
+import { describeKeep } from '../neware/format.js';
+import { CHEMISTRIES } from './cell.js';
 
 const V_TOL = 0.005;
 const SAFETY_MARGIN = 0.03;
@@ -28,7 +30,7 @@ export function lint(protocol, cell, sim) {
     const at = { stepIndex: i };
     const chg = isCharge(s.type);
     if (s.type === 'Unknown') {
-      add('warn', 'unknown-type', `${label(i)}: Neware step type ${s.code} is not understood here and is skipped in the simulation.`, at);
+      add('warn', 'unknown-type', `${label(i)}: ${codeName(s.code)} is not modelled here and is skipped in the simulation — what it does to the cell is not shown or checked.`, at);
       return;
     }
     if (isCurrentStep(s.type)) {
@@ -123,6 +125,34 @@ export function lint(protocol, cell, sim) {
     } else {
       add('info', 'pause-split', `Off tester: ${what}. The file has an End step here, so the test stops. Afterwards start the same file again from step ${next + 1}.`, { stepIndex: pi });
     }
+  });
+
+  // Start step named by the file (Head_Info Start_Step).
+  if (protocol.startId != null) {
+    const si = steps.findIndex((s) => s.id === protocol.startId);
+    if (si < 0) {
+      add('warn', 'start-missing', 'The file named a start step that is no longer here (deleted, or not a step of the file); the exported file starts at step 1.');
+    } else if (['Cycle', 'End', 'Pause'].includes(steps[si].type)) {
+      add('error', 'start-bad', `${label(si)}: execution starts here, on a ${steps[si].type === 'Cycle' ? 'loop' : 'stop'} step, so the test does nothing useful.`, { stepIndex: si });
+    } else if (si > 0) {
+      add('info', 'start-not-1', `${label(si)}: execution starts here (the file's start step); steps 1–${si} don't run.`, { stepIndex: si });
+      const pauseBefore = steps.slice(0, si).some((s) => s.type === 'Pause');
+      if (protocol.exportMode === 'split' && pauseBefore) {
+        add('warn', 'start-later-part', `${label(si)}: the start step is in a later part of the split export; the earlier part files start at their step 1 and would run steps this protocol skips.`, { stepIndex: si });
+      }
+    }
+  }
+
+  // A file read with another Scale: the reader assumed 1000, and so does every value written.
+  const fm = protocol.fileMeta ?? {};
+  if (fm.scale != null && String(fm.scale) !== '1000') {
+    add('warn', 'file-scale', `The file declares Head_Info Scale ${fm.scale}; values were read and are written assuming Scale 1000, so currents, voltages and times may be off by a factor. The exported file keeps Scale ${fm.scale}.`);
+  }
+
+  // What steps carry from their file that the app doesn't model (Aux limits, unknown fields...).
+  steps.forEach((st, i) => {
+    const kept = describeKeep(st);
+    if (kept.length) add('info', 'kept-unmodelled', `${label(i)}: kept from the file but not simulated or checked — ${kept.join('; ')}. Check these in BTS.`, { stepIndex: i });
   });
 
   const endAt = steps.findIndex((s) => s.type === 'End');
@@ -303,6 +333,10 @@ function lintRun(protocol, cell, sim, add, label) {
   }
 
   for (const ev of sim.events) {
+    if (ev.kind === 'end-mid') {
+      const next = ev.stepIndex + 2;
+      add('warn', 'end-mid', `${label(ev.stepIndex)}: the file has an End step here — the channel stops the test.${next <= steps.length ? ` Steps ${next}–${steps.length} only run if someone restarts the channel from step ${next}. Turn on "Simulate as restarted after End" to see them.` : ''}`, { stepIndex: ev.stepIndex, t: ev.t });
+    }
     if (ev.kind === 'bad-loop') add('error', 'run-bad-loop', `${label(ev.stepIndex)}: invalid loop skipped during simulation.`, { stepIndex: ev.stepIndex, t: ev.t });
   }
 
@@ -311,6 +345,45 @@ function lintRun(protocol, cell, sim, add, label) {
     const points = sim.duration / rec.time;
     if (points > 5e6) add('warn', 'record-dense', `Recording every ${recTime(rec.time)} over ${fmtDuration(sim.duration)} gives ~${(points / 1e6).toFixed(0)}M points per channel.`);
   }
+}
+
+// Does the cell row look like the cell an opened file was written for? The checks
+// compare the file against the cell row, so a wrong cell gives confidently wrong
+// results. Works on the file's own values (V, A), not on the C-rates derived from them.
+// Returns an issue, with `chemistry` set when a built-in chemistry's window matches.
+export function cellMismatch(file, cell) {
+  const steps = file?.steps ?? [];
+  const chg = [];
+  const dchg = [];
+  const amps = [];
+  for (const s of steps) {
+    const kind = STEP_TYPES[s.type]?.kind;
+    if (kind !== 'chg' && kind !== 'dchg') continue;
+    const v = s.type.startsWith('CC_') ? s.si.stopVolt ?? s.si.volt : s.si.volt;
+    if (Number.isFinite(v)) (kind === 'chg' ? chg : dchg).push(v);
+    if (s.si.curr > 0) amps.push(s.si.curr);
+  }
+  const why = [];
+  const top = chg.length ? Math.max(...chg) : null;
+  const bottom = dchg.length ? Math.min(...dchg) : null;
+  if (top != null && top > cell.vMax + V_TOL) why.push(`it charges to ${fmtVolt(top)}, above the cell max ${fmtVolt(cell.vMax)}`);
+  else if (top != null && top < cell.vMax - 0.25) why.push(`it charges only to ${fmtVolt(top)}, well below the cell max ${fmtVolt(cell.vMax)}`);
+  if (bottom != null && bottom < cell.vMin - V_TOL) why.push(`it discharges to ${fmtVolt(bottom)}, below the cell min ${fmtVolt(cell.vMin)}`);
+  else if (bottom != null && bottom > cell.vMin + 0.5) why.push(`it discharges only to ${fmtVolt(bottom)}, well above the cell min ${fmtVolt(cell.vMin)}`);
+  if (amps.length && cell.capacityAh > 0) {
+    const hi = Math.max(...amps) / cell.capacityAh;
+    if (hi > 5) why.push(`its largest current is ${fmtRate(hi)} at ${cell.capacityAh} Ah`);
+    else if (hi < 0.02) why.push(`its largest current is only ${fmtRate(hi)} at ${cell.capacityAh} Ah`);
+  }
+  if (!why.length) return null;
+  const near = (a, b) => a != null && Math.abs(a - b) <= 0.01;
+  const match = Object.entries(CHEMISTRIES).find(([, c]) => near(top, c.vMax) && (bottom == null || near(bottom, c.vMin)));
+  return {
+    severity: 'warn',
+    code: 'cell-mismatch',
+    message: `The cell row may not be the cell this file was written for: ${why.join('; ')}. The checks compare the file against the cell row — set the capacity and voltage window of the file's cell.${match && match[0] !== cell.chemistry ? ` The voltages match ${match[1].label}.` : ''}`,
+    chemistry: match && match[0] !== cell.chemistry ? match[0] : null,
+  };
 }
 
 export function summarize(sim) {

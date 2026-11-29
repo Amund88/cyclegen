@@ -1,8 +1,8 @@
 // Compare the app's simulator with the independent reference in oracle.py
 // (fixed time step, written from the spec, no shared code).
 //   node tools/oracle/compare.mjs [seed] [count]
-// Disagreements beyond 2 s + 0.3 % are listed; re-run those with DT=0.02 to see
-// whether the reference's own 1 s step explains them. The reference has no
+// Disagreements beyond 2 s + 0.3 % at the reference's 1 s step are re-run with
+// DT=0.02 automatically, and only those that still differ are listed. The reference has no
 // bisection, so it overshoots limits on fast steps (e.g. a 10C step ending on
 // capacity) and the following step then differs too.
 import fs from 'fs';
@@ -52,22 +52,37 @@ for (let tries = 0; cases.length < count && tries < 20000; tries += 1) {
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oracle-'));
-fs.writeFileSync(path.join(dir, 'cases.json'), JSON.stringify({ chem: CHEMISTRIES, cases }));
-execFileSync('python3', [path.join(here, 'oracle.py'), path.join(dir, 'cases.json'), path.join(dir, 'out.json')], { stdio: 'inherit' });
-const ref = JSON.parse(fs.readFileSync(path.join(dir, 'out.json')));
-
-let bad = 0;
-cases.forEach((c, i) => {
+// Runs the reference on a list of cases with its time step dt (s).
+function reference(list, dt) {
+  fs.writeFileSync(path.join(dir, 'cases.json'), JSON.stringify({ chem: CHEMISTRIES, cases: list }));
+  execFileSync('python3', [path.join(here, 'oracle.py'), path.join(dir, 'cases.json'), path.join(dir, 'out.json')], { stdio: 'inherit', env: { ...process.env, DT: String(dt) } });
+  return JSON.parse(fs.readFileSync(path.join(dir, 'out.json')));
+}
+// First difference between the app and one reference run, or null.
+function compare(c, o) {
   const sim = simulate(c.p, c.cell, { ignoreSafety: !!c.ignoreSafety });
   const a = sim.execs.map((e) => ({ step: e.stepIndex, dur: e.t1 - e.t0, reason: e.reason }));
-  const o = ref[i].execs;
-  let problem = a.length !== o.length ? `${a.length} runs, reference ${o.length}` : null;
-  for (let k = 0; k < Math.min(a.length, o.length) && !problem; k += 1) {
+  if (a.length !== o.length) return `${a.length} runs, reference ${o.length}`;
+  for (let k = 0; k < a.length; k += 1) {
     const tol = 2 + 0.003 * o[k].dur + (c.p.steps[a[k].step].type === 'Rest' ? 10 : 0);
     if (a[k].step !== o[k].step || a[k].reason !== o[k].reason || Math.abs(a[k].dur - o[k].dur) > tol) {
-      problem = `run ${k} step ${a[k].step + 1} (${c.p.steps[a[k].step].type}): ${a[k].dur.toFixed(1)} s ${a[k].reason}, reference ${o[k].dur.toFixed(1)} s ${o[k].reason}`;
+      return `run ${k} step ${a[k].step + 1} (${c.p.steps[a[k].step].type}): ${a[k].dur.toFixed(1)} s ${a[k].reason}, reference ${o[k].dur.toFixed(1)} s ${o[k].reason}`;
     }
   }
-  if (problem) { bad += 1; console.log(`${c.name}: ${problem}`); }
-});
-console.log(`${cases.length} protocols, ${bad} disagree with the reference`);
+  return null;
+}
+
+const coarseDt = Number(process.env.DT ?? 1);
+const ref = reference(cases, coarseDt);
+let suspects = cases.map((c, i) => ({ c, problem: compare(c, ref[i].execs) })).filter((x) => x.problem);
+// The reference's fixed step overshoots limits by up to one step and holds the CV
+// current over it; re-run only the disagreements with a fine step before reporting.
+const FINE_DT = 0.02;
+if (suspects.length && coarseDt > FINE_DT) {
+  console.log(`${suspects.length} differ at DT=${coarseDt}; re-checking them at DT=${FINE_DT}`);
+  const fine = reference(suspects.map((x) => x.c), FINE_DT);
+  suspects = suspects.map((x, k) => ({ c: x.c, problem: compare(x.c, fine[k].execs) })).filter((x) => x.problem);
+}
+for (const { c, problem } of suspects) console.log(`${c.name}: ${problem}`);
+console.log(`${cases.length} protocols, ${suspects.length} disagree with the reference`);
+process.exitCode = suspects.length ? 1 : 0;

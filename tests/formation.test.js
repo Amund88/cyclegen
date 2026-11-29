@@ -82,9 +82,13 @@ describe('formation template', () => {
     const loop = back.steps.find((s) => s.type === 'Cycle');
     const orig = p.steps.find((s) => s.type === 'Cycle');
     expect(back.steps.findIndex((s) => s.id === loop.target)).toBe(p.steps.findIndex((s) => s.id === orig.target));
-    // and it simulates through, like the protocol it came from
+    // read back, the End stops the run like the channel; restarted, it runs through like the protocol it came from
     const c = { ...cell, startEmpty: true };
-    expect(simulate(back, c).stopped).toBe('end');
+    expect(back.steps[pi].fromEnd).toBe(true);
+    const stopped = simulate(back, c);
+    expect(stopped.stopped).toBe('end-mid');
+    expect(stopped.events.find((e) => e.kind === 'end-mid').stepIndex).toBe(pi);
+    expect(simulate(back, c, { restartAfterEnd: true }).stopped).toBe('end');
     expect(writeNeware(p, cell)).toContain(`<Step${pi + 1} Step_ID="${pi + 1}" Step_Type="6">`);
   });
 });

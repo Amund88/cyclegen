@@ -1,4 +1,4 @@
-import { STEP_TYPES, indexOfId } from '../core/protocol.js';
+import { STEP_TYPES, indexOfId, codeName } from '../core/protocol.js';
 import { fmtDuration, fmtRate } from '../core/format.js';
 
 // One-line description of a step: { main, sub }.
@@ -25,7 +25,7 @@ export function describeStep(step, steps) {
       return { main: `↺ to step ${t >= 0 ? t + 1 : '?'}`, sub: `×${step.count ?? '?'} in total` };
     }
     case 'Unknown':
-      return { main: `Neware type ${step.code}`, sub: 'not simulated' };
+      return { main: codeName(step.code), sub: 'not simulated' };
     case 'Pause':
       return { main: `off tester ${step.time > 0 ? fmtDuration(step.time) : ''}`.trim(), sub: 'export splits here' };
     default:

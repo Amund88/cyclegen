@@ -1,14 +1,14 @@
 // Changes to the protocol being built (and to the cell), with undo.
 
 import {
-  defaultStep, makeStep, indexOfId, duplicateSteps, STEP_FIELDS,
+  defaultStep, makeStep, indexOfId, duplicateSteps, STEP_FIELDS, keepAmps, hasRelativeValues,
 } from '../core/protocol.js';
 import { parseDuration, toNum } from '../core/format.js';
 import { parseRate } from '../ui/describe.js';
 import {
-  state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds,
+  state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds, cellOf,
 } from './state.js';
-import { toast, preserveEdit, charts } from './dom.js';
+import { toast, preserveEdit, charts, choose } from './dom.js';
 import { render, rerender } from './render.js';
 import { simulateBuild, simulateInspect, reinterpretInspect } from './simulation.js';
 
@@ -24,8 +24,7 @@ function restore(json) {
   const s = JSON.parse(json);
   B.protocol = s.protocol;
   if (JSON.stringify(s.cell) !== JSON.stringify(state.cell)) {
-    state.cell = s.cell;
-    if (I.file) reinterpretInspect();
+    state.cell = s.cell; // the Build cell only: Inspect has its own
     toast('Cell settings restored.');
   }
   changed();
@@ -45,10 +44,12 @@ function changed() {
   simulateBuild();
 }
 // Replace the protocol in place (commit mutates B.protocol), dropping keys the new one lacks.
-export function replaceProtocol(p) {
+// With `cell`, the Build cell changes in the same undo step (Edit in Build takes the file's cell).
+export function replaceProtocol(p, { cell } = {}) {
   commit((cur) => {
     for (const k of Object.keys(cur)) delete cur[k];
     Object.assign(cur, p);
+    if (cell) state.cell = { ...cell };
   });
   selectIds([]);
   charts.build.run.fitNextRun(); // show the whole new run
@@ -184,7 +185,7 @@ function parseField(key, text) {
   }
   if (key === 'time') {
     const v = parseDuration(t);
-    return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Time: e.g. 90s, 30m, 1h30m, 2d.' };
+    return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: /^\s*\d+:\d+(\.\d+)?\s*$/.test(t) ? `Time: "${t}" is ambiguous — write 1h30m, 1m30s or 1:30:00.` : 'Time: e.g. 90s, 30m, 1h30m, 2d, 1:30:00.' };
   }
   if (key === 'cap') {
     const v = toNum(t.replace(/\s*%$/, ''));
@@ -211,17 +212,38 @@ export function commitInput(input) {
   actions.updateStep(id, { [key]: r.value });
 }
 
-export function updateCell(patch) {
-  const next = { ...state.cell, ...patch };
+// Changes the cell of the view on screen. Inspect has its own cell, so looking at a
+// file never touches the Build draft. In Build a capacity change asks whether the
+// currents should keep their amps or their C-rates, since the file is written in amps.
+export async function updateCell(patch) {
+  const v = state.tab;
+  const cur = cellOf(v);
+  const next = { ...cur, ...patch };
   const bad = cellProblem(next);
   if (bad) { toast(bad, 'error'); rerender(); return; }
-  if (JSON.stringify(next) === JSON.stringify(state.cell)) { rerender(); return; }
+  if (JSON.stringify(next) === JSON.stringify(cur)) { rerender(); return; }
+  if (v === 'inspect') {
+    I.cell = next;
+    if (I.file) reinterpretInspect();
+    rerender();
+    return;
+  }
+  let amps = false;
+  if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
+    const pick = await choose(
+      `Capacity ${+cur.capacityAh.toFixed(4)} Ah → ${+next.capacityAh.toFixed(4)} Ah. Currents and capacity limits are stored relative to capacity. What should stay the same?`,
+      ['Keep amps (C-rates change)', 'Keep C-rates (amps change)', 'Cancel'],
+    );
+    if (pick == null || pick === 2) { rerender(); return; }
+    amps = pick === 0;
+  }
   pushUndo();
   state.cell = next;
-  save();
-  simulateBuild();
-  if (I.file) reinterpretInspect();
-  rerender();
+  if (amps) keepAmps(B.protocol, cur.capacityAh, next.capacityAh);
+  changed();
+  if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
+    toast(amps ? 'Currents and capacity limits kept in A and Ah; C-rates updated.' : `C-rates kept; the file's currents are now written for ${+next.capacityAh.toFixed(4)} Ah.`);
+  }
 }
 
 // Start state of the view on screen: part of the protocol in Build, of the opened file in Inspect.

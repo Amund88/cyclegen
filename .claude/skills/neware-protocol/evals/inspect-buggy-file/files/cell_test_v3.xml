@@ -1,0 +1,506 @@
+<?xml version="1.0" encoding="GB2312" ?>
+<root>
+    <config version="15" type="Step File">
+        <Head_Info>
+            <Operate Value="65" />
+            <Scale Value="1000" />
+            <Start_Step Value="1" />
+            <Creator Value="" />
+            <PN Value="" />
+            <Remark Value="cell test v3" />
+            <SCQ Is_Select="0" Value="0" />
+        </Head_Info>
+        <Step_Info Num="7">
+            <Step1 Step_ID="1" Step_Type="7">
+                <Record>
+                    <Main>
+                        <Time Is_Select="1" Value="10000" />
+                        <Volt Is_Select="1" Value="100" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="1" Value="1500000" />
+                        <Volt Is_Select="1" Value="42000" />
+                        <Time Is_Select="0" Value="0" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="1" Value="150000" />
+                        <Stop_Volt Is_Select="0" Value="0" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="0" Value="0" />
+                        <Cycle_Count Is_Select="0" Value="0" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="1" Value="42000" />
+                            <Lower Is_Select="1" Value="24000" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step1>
+            <Step2 Step_ID="2" Step_Type="1">
+                <Record>
+                    <Main>
+                        <Time Is_Select="1" Value="10000" />
+                        <Volt Is_Select="1" Value="100" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="1" Value="600000" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Time Is_Select="0" Value="0" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="0" Value="0" />
+                        <Stop_Volt Is_Select="1" Value="42000" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="0" Value="0" />
+                        <Cycle_Count Is_Select="0" Value="0" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="1" Value="42000" />
+                            <Lower Is_Select="1" Value="24000" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step2>
+            <Step3 Step_ID="3" Step_Type="4">
+                <Record>
+                    <Main>
+                        <Time Is_Select="1" Value="10000" />
+                        <Volt Is_Select="1" Value="100" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="0" Value="0" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Time Is_Select="1" Value="600000" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="0" Value="0" />
+                        <Stop_Volt Is_Select="0" Value="0" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="0" Value="0" />
+                        <Cycle_Count Is_Select="0" Value="0" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="1" Value="42000" />
+                            <Lower Is_Select="1" Value="24000" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step3>
+            <Step4 Step_ID="4" Step_Type="2">
+                <Record>
+                    <Main>
+                        <Time Is_Select="1" Value="10000" />
+                        <Volt Is_Select="1" Value="100" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="1" Value="1500000" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Time Is_Select="1" Value="9000000" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="0" Value="0" />
+                        <Stop_Volt Is_Select="0" Value="0" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="0" Value="0" />
+                        <Cycle_Count Is_Select="0" Value="0" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="1" Value="42000" />
+                            <Lower Is_Select="1" Value="24000" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step4>
+            <Step5 Step_ID="5" Step_Type="4">
+                <Record>
+                    <Main>
+                        <Time Is_Select="1" Value="10000" />
+                        <Volt Is_Select="1" Value="100" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="0" Value="0" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Time Is_Select="1" Value="600000" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="0" Value="0" />
+                        <Stop_Volt Is_Select="0" Value="0" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="0" Value="0" />
+                        <Cycle_Count Is_Select="0" Value="0" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="1" Value="42000" />
+                            <Lower Is_Select="1" Value="24000" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step5>
+            <Step6 Step_ID="6" Step_Type="5">
+                <Record>
+                    <Main>
+                        <Time Is_Select="1" Value="10000" />
+                        <Volt Is_Select="1" Value="100" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="0" Value="0" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Time Is_Select="0" Value="0" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="0" Value="0" />
+                        <Stop_Volt Is_Select="0" Value="0" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="1" Value="1" />
+                        <Cycle_Count Is_Select="1" Value="1" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="1" Value="42000" />
+                            <Lower Is_Select="1" Value="24000" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step6>
+            <Step7 Step_ID="7" Step_Type="6">
+                <Record>
+                    <Main>
+                        <Time Is_Select="0" Value="0" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Curr Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Record>
+                <Limit>
+                    <Main>
+                        <Curr Is_Select="0" Value="0" />
+                        <Volt Is_Select="0" Value="0" />
+                        <Time Is_Select="0" Value="0" />
+                        <Cap Is_Select="0" Value="0" />
+                        <Pow Is_Select="0" Value="0" />
+                        <RI Is_Select="0" Value="0" />
+                        <Stop_Curr Is_Select="0" Value="0" />
+                        <Stop_Volt Is_Select="0" Value="0" />
+                        <DV Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                    <Other>
+                        <Start_Step Is_Select="0" Value="0" />
+                        <Cycle_Count Is_Select="0" Value="0" />
+                        <Param1 Is_Select="0" Value="0" />
+                    </Other>
+                </Limit>
+                <Protect>
+                    <Main>
+                        <Volt>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Volt>
+                        <Curr>
+                            <Upper Is_Select="0" Value="0" />
+                            <Lower Is_Select="0" Value="0" />
+                        </Curr>
+                        <Delay_Time Is_Select="0" Value="0" />
+                        <Bgfs>
+                            <Time Is_Select="0" Value="0" />
+                            <Volt Is_Select="0" Value="0" />
+                        </Bgfs>
+                        <Plat_Volt1 Is_Select="0" Value="0" />
+                        <Plat_Volt2 Is_Select="0" Value="0" />
+                        <Plat_Volt3 Is_Select="0" Value="0" />
+                        <Step_Delay_Time Is_Select="0" Value="0" />
+                        <Continue_Delay_Time Is_Select="0" Value="0" />
+                        <MainAux_Delay_Time Is_Select="0" Value="0" />
+                    </Main>
+                    <Aux />
+                </Protect>
+                <Sim>
+                    <Sim_Mode Value="0" />
+                    <Sim_TimeUnit Value="0" />
+                    <Sim_ValueUnit Value="0" />
+                    <Sim_TimeColume Value="0" />
+                    <Sim_ValueColume Value="0" />
+                    <Sim_Mult Value="0" />
+                    <Sim_StartRow Value="0" />
+                    <Sim_EndRow Value="0" />
+                    <Sim_FilePath Value="" />
+                </Sim>
+                <Pulse>
+                    <Pulse_Mode Value="0" />
+                    <Pulse_VolHi Value="0" />
+                    <Pulse_VolLo Value="0" />
+                    <Pulse_StepArg Value="0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" />
+                </Pulse>
+            </Step7>
+        </Step_Info>
+    </config>
+</root>

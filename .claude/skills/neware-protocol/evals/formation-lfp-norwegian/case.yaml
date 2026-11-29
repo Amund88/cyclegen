@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: formation-lfp-norwegian
+expected_outcome: |
+  A formation protocol for a 5 Ah LFP cell starting at 0 V (precharge with lower protection off), 5 days aging,
+  a degassing pause, three C/3 capacity checks, checked with no errors, shown as a plot, and summarised in
+  Norwegian with test time and phases. No Neware file is required since the user only asked to see it.

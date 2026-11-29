@@ -12,7 +12,7 @@
 // real channel.
 
 import { ocvFor, startSoc } from './cell.js';
-import { indexOfId, isCharge, usesCV, loopSpans } from './protocol.js';
+import { indexOfId, isCharge, usesCV, loopSpans, loopCount } from './protocol.js';
 
 export const SIM_LIMITS = {
   maxExecs: 200_000,
@@ -274,7 +274,9 @@ export function simulate(protocol, cell, options = {}) {
   const fatal = new Set(['no-limit', 'invalid', 'safety-upper', 'safety-lower', 'safety-current', 'runaway', 'stuck', 'budget']);
   const counters = new Map();
   const spans = loopSpans(steps).filter((l) => l.valid);
-  let pc = 0;
+  // A file can name its first step (Head_Info Start_Step); a dangling one starts at step 1, as the writer does.
+  const startAt = protocol.startId != null ? indexOfId(steps, protocol.startId) : -1;
+  let pc = startAt >= 0 ? startAt : 0;
   let execTotal = 0;
   let jumps = 0; // loop/skip passes, so a loop over only unsupported steps can't spin forever
   const skipped = new Set();
@@ -282,6 +284,13 @@ export function simulate(protocol, cell, options = {}) {
   while (pc < steps.length) {
     const step = steps[pc];
     if (step.type === 'End') { stopped = 'end-step'; break; }
+    // An End step in the middle of an opened file: the channel stops there. Only with
+    // restartAfterEnd does the run go on, as if someone restarted from the next step.
+    if (step.type === 'Pause' && step.fromEnd && !lim.restartAfterEnd) {
+      stopped = 'end-mid';
+      events.push({ kind: 'end-mid', t: st.t, stepIndex: pc });
+      break;
+    }
     if ((jumps += 1) > lim.maxExecs * 5) { stopped = 'budget'; break; }
     if (step.type === 'Unknown') {
       if (!skipped.has(pc)) events.push({ kind: 'skipped', t: st.t, stepIndex: pc });
@@ -291,8 +300,8 @@ export function simulate(protocol, cell, options = {}) {
     }
     if (step.type === 'Cycle') {
       const target = indexOfId(steps, step.target);
-      const count = Math.floor(step.count);
-      if (target < 0 || target >= pc || !(count >= 1)) {
+      const count = loopCount(step);
+      if (target < 0 || target >= pc || count == null) {
         if (!skipped.has(pc)) events.push({ kind: 'bad-loop', t: st.t, stepIndex: pc });
         skipped.add(pc);
         pc += 1;

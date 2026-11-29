@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: inspect-buggy-file
+expected_outcome: |
+  An explanation of the file step by step in C-rates and amps for a 3 Ah cell, and the bugs: upper safety limit at
+  the 4.2 V charge voltage (trips at the end of the first charge, so the test stops), a CC charge to 4.2 V right
+  after the CC-CV that ends immediately, a discharge with no cutoff voltage (time limit only, over-discharges),
+  and a repeat x1 loop that does nothing. Fixes suggested.
+context:
+  scaffold_script: place-files.sh

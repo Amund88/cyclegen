@@ -17,6 +17,7 @@ import {
 } from './edits.js';
 import { readFile, importToBuild, exportBuild } from './files.js';
 import { readFormPanel } from './formation.js';
+import { wireLibrary } from './library.js';
 
 function setTab(tab) {
   state.tab = tab;
@@ -43,11 +44,18 @@ function wireTopBar() {
   });
   $('#export-mode').addEventListener('change', (e) => commit((p) => { p.exportMode = e.target.value; }));
   $('#btn-export').addEventListener('click', exportBuild);
-  $('#btn-sample').addEventListener('click', () => openFileText(writeNeware(EXAMPLES.buggy.build(state.cell), state.cell), 'buggy_example.xml'));
+  $('#btn-sample').addEventListener('click', () => {
+    const c = I.cell ?? state.cell;
+    openFileText(writeNeware(EXAMPLES.buggy.build(c), c), 'buggy_example.xml');
+  });
   $('#btn-to-build').addEventListener('click', () => {
     if (!I.protocol) return;
-    replaceProtocol(cloneProtocol(I.protocol));
+    // The file's currents were converted with the Inspect cell: Build takes that cell
+    // too (same undo step), so the exported amps are the file's amps.
+    const cellChanged = I.cell && JSON.stringify(I.cell) !== JSON.stringify(state.cell);
+    replaceProtocol(cloneProtocol(I.protocol), cellChanged ? { cell: I.cell } : {});
     setTab('build');
+    if (cellChanged) toast(`Build now uses the opened file's cell (${+I.cell.capacityAh.toFixed(4)} Ah, ${I.cell.vMin}–${I.cell.vMax} V). Undo restores the previous one.`);
   });
 }
 
@@ -93,6 +101,12 @@ function wireView(v) {
     if (t.closest('[data-fit]')) { charts[v].run.fit(); renderRunInfo(v); return; }
     const pass = t.closest('[data-pass]');
     if (pass) { viewState(v).detailPass += Number(pass.dataset.pass); renderDetail(v, selIdxOf(v)); return; }
+    const chem = t.closest('[data-chem]');
+    if (chem) {
+      const c = CHEMISTRIES[chem.dataset.chem];
+      if (c) updateCell({ chemistry: chem.dataset.chem, vMax: c.vMax, vMin: c.vMin });
+      return;
+    }
     const note = t.closest('[data-issue]');
     if (note) { pickIssue(v, viewState(v).issues[Number(note.dataset.issue)]); return; }
     if (v === 'build') {
@@ -131,6 +145,11 @@ function wireView(v) {
       save();
       simulateBuild();
       if (I.file) simulateInspect();
+      return;
+    }
+    if (t.id === 'opt-restart-inspect') {
+      I.restartAfterEnd = t.checked;
+      simulateInspect();
       return;
     }
     if (v !== 'build') return;
@@ -245,4 +264,5 @@ export function wireEvents() {
   wireKeys();
   wireFormationPanel();
   wireDrop();
+  wireLibrary();
 }
