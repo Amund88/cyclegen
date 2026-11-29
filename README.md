@@ -1,4 +1,4 @@
-# CycleGen — Neware protocol builder & checker
+# CycleGen — battery cycling protocol generator & visualizer
 
 Two tools on one time axis:
 
