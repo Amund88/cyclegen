@@ -154,5 +154,15 @@ describe('app', () => {
     expect(socText(-0.27, false)).toBe('−27 %');
     expect(socText(0.5, false)).toBe('50 %');
   });
+
+  it('Import XML into Build warns when the file does not fit the Build cell', async () => {
+    const { importToBuild } = await import('../src/app/files.js');
+    app.state.state.tab = 'build';
+    importToBuild(readFileSync('examples/bts-check.xml', 'utf8'), 'bts-check.xml');
+    await tick();
+    const t = document.querySelector('#toast');
+    expect(t.className).toMatch(/error/);
+    expect(t.textContent).toMatch(/may not be the cell this file was written for/);
+  });
 });
 

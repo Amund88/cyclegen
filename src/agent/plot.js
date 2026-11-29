@@ -113,7 +113,11 @@ export function plotSvg(sim, protocol, cell, issues = [], { width = 1100, compre
     if (!Number.isFinite(v) || v < vLo || v > vHi) return;
     g.push(`<line x1="${L}" x2="${W - R}" y1="${vY(v).toFixed(1)}" y2="${vY(v).toFixed(1)}" class="${cls}"/>`);
     if (cls === 'win') g.push(`<text x="${W - R + 6}" y="${(vY(v) + 4).toFixed(1)}" class="lim ${cls}">${label}</text>`);
-    else g.push(`<text x="${W - R - 4}" y="${(vY(v) + (below ? 11 : -3)).toFixed(1)}" text-anchor="end" class="lim ${cls}">${label}</text>`);
+    else {
+      // below the line unless that runs out of the voltage pane (into the current pane's title)
+      const under = below && vY(v) + 11 < vTop + vH - 2;
+      g.push(`<text x="${W - R - 4}" y="${(vY(v) + (under ? 11 : -3)).toFixed(1)}" text-anchor="end" class="lim ${cls}">${label}</text>`);
+    }
   };
   hline(cell.vMax, 'win', `max ${cell.vMax}`);
   hline(cell.vMin, 'win', `min ${cell.vMin}`);

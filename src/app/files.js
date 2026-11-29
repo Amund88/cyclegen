@@ -1,7 +1,7 @@
 // Reading step files from disk and exporting the built protocol.
 
 import { inferStart, cloneProtocol } from '../core/protocol.js';
-import { lint } from '../core/lint.js';
+import { lint, cellMismatch } from '../core/lint.js';
 import { simulate } from '../core/simulate.js';
 import { readNeware, fileToProtocol, exportFiles, describeKeep } from '../neware/format.js';
 import {
@@ -40,7 +40,10 @@ export function importToBuild(text, name) {
     p.start = inferStart(p, state.cell.initialSoc);
     replaceProtocol(p);
     const msg = `Imported ${p.steps.length} step${p.steps.length === 1 ? '' : 's'}; currents converted at ${state.cell.capacityAh} Ah; starts at ${p.start.empty ? '0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (change under Start).`;
-    if (file.warnings.length) toast(`${msg} ${file.warnings.join(' ')}`, 'error'); else toast(msg);
+    // The amps were turned into C-rates with the Build cell: say so when the file doesn't fit it.
+    const mm = cellMismatch(file, state.cell);
+    const extra = [...(mm ? [mm.message] : []), ...file.warnings];
+    if (extra.length) toast(`${msg} ${extra.join(' ')}`, 'error'); else toast(msg);
   } catch (err) {
     toast(err.message, 'error');
   }
