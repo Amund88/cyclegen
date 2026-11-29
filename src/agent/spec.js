@@ -266,7 +266,8 @@ export function specToProtocol(spec) {
     }
   } else if (steps.length) {
     p.start = inferStart(p, cell.initialSoc);
-    notes.push(`No "start" given: assumed ${p.start.empty ? 'a fresh cell at 0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (from the first current step).`);
+    const fromStep = p.steps.some((s) => STEP_TYPES[s.type]?.kind === 'chg' || STEP_TYPES[s.type]?.kind === 'dchg');
+    notes.push(`No "start" given: assumed ${p.start.empty ? 'a fresh cell at 0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (${fromStep ? 'from the first current step' : 'no current step to go by'}).`);
   }
 
   if (problems.length) throw new SpecError(problems);

@@ -193,7 +193,7 @@ const commands = {
     const opts = {};
     for (const kv of multi.set) {
       const [k, v] = String(kv).split('=');
-      if (!(k in FORMATION_DEFAULTS)) fail(`Unknown formation option "${k}". Options: ${Object.entries(FORMATION_DEFAULTS).map(([n, d]) => `${n}=${d}`).join(', ')}`);
+      if (!(k in FORMATION_DEFAULTS)) fail(`Unknown formation option "${k}". Options: ${Object.entries(FORMATION_DEFAULTS).map(([n, d]) => `${n}=${typeof d === 'number' ? +d.toPrecision(4) : d}`).join(', ')}`);
       opts[k] = v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : Number(v);
       if (typeof opts[k] === 'number' && !Number.isFinite(opts[k])) fail(`formation option ${k}: "${v}" is not a number.`);
     }

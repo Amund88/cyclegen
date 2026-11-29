@@ -208,7 +208,7 @@ export function reportHtml(report, svg) {
     const ended = s.endedBy ? Object.entries(s.endedBy).map(([k, n]) => (s.runs > 1 ? `${esc(k)} ×${n}` : esc(k))).join(', ') : '';
     const notes = report.issues.filter((x) => x.step === s.step && x.severity !== 'info').map((x) => `<div class="n ${x.severity}">${esc(x.message)}</div>`).join('');
     return `<tr><td class="num">${s.step}</td><td>${esc(s.typeLabel)}${s.label ? `<div class="lbl">${esc(s.label)}</div>` : ''}</td><td>${esc(s.does)}${s.amps ? `<div class="sub">${esc(s.amps)}</div>` : ''}${s.keptFromFile ? `<div class="sub">kept from file, not simulated: ${esc(s.keptFromFile.join('; '))}</div>` : ''}${notes}</td>`
-      + `<td class="num">${s.type === 'Cycle' ? `${s.loopReached ?? 0}×` : s.runs || '—'}</td><td>${s.type === 'Cycle' ? 'loop step' : s.runs ? (s.runs > 1 ? `${esc(s.firstRun)} first · ${esc(s.totalTime)} total` : esc(s.firstRun)) : 'never runs'}</td><td>${ended}</td></tr>`;
+      + `<td class="num">${s.type === 'Cycle' ? `${s.loopReached ?? 0}×` : s.runs || '—'}</td><td>${s.type === 'Cycle' ? 'loop step' : s.type === 'Unknown' ? 'skipped (not simulated)' : s.runs ? (s.runs > 1 ? `${esc(s.firstRun)} first · ${esc(s.totalTime)} total` : esc(s.firstRun)) : 'never runs'}</td><td>${ended}</td></tr>`;
   }).join('');
   const r = report.run;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

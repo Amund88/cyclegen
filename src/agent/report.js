@@ -91,13 +91,17 @@ export function buildReport(protocol, cell, sim, issues) {
     },
     ...(protocol.exportMode === 'split' ? { exportMode: 'split' } : {}),
     run: sum ? {
-      duration: fmtDuration(sum.duration),
+      // a run cut short by the simulation budget is at least this long
+      duration: `${sum.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}`,
       durationS: Math.round(sum.duration),
       stepRuns: sum.execs,
       equivalentFullCycles: +sum.efc.toFixed(2),
       // below 0 % is the model's stand-in for a fresh cell at 0 V, not a real SOC
       socRange: `${cell.startEmpty && sum.socRange[0] <= FRESH_SOC + 5e-4 ? '0 V (fresh cell)' : pct(sum.socRange[0])} – ${pct(sum.socRange[1])}`,
-      stoppedBy: sum.stopped === 'end' ? 'end of protocol' : sum.stopped === 'end-mid' ? 'End step in the middle of the file' : sum.stopped,
+      stoppedBy: sum.stopped === 'end' ? 'end of protocol'
+        : sum.stopped === 'end-mid' ? 'End step in the middle of the file'
+          : sum.stopped === 'budget' ? 'simulation budget (too long to simulate completely; the run is longer than shown)'
+            : reasonText(sum.stopped),
     } : null,
     counts: countBySeverity(issues),
     issues: issues.map((x) => ({
@@ -123,7 +127,7 @@ export function reportText(r) {
   for (const s of r.steps) {
     const ended = s.endedBy ? Object.entries(s.endedBy).map(([k, n]) => (s.runs > 1 ? `${k} ×${n}` : k)).join(', ') : '';
     L.push(`  ${String(s.step).padStart(2)}. ${s.typeLabel}${s.label ? ` "${s.label}"` : ''}: ${s.does}${s.amps ? ` [${s.amps}]` : ''}`
-      + `${s.type === 'Cycle' ? ` — reached ${s.loopReached ?? 0}×` : s.runs ? ` — ${s.runs > 1 ? `${s.runs} runs, first ${s.firstRun}, total ${s.totalTime}` : s.firstRun}${ended ? `, ended by ${ended}` : ''}` : ' — never runs'}`
+      + `${s.type === 'Cycle' ? ` — reached ${s.loopReached ?? 0}×` : s.type === 'Unknown' ? ' — skipped in the simulation' : s.runs ? ` — ${s.runs > 1 ? `${s.runs} runs, first ${s.firstRun}, total ${s.totalTime}` : s.firstRun}${ended ? `, ended by ${ended}` : ''}` : ' — never runs'}`
       + `${s.keptFromFile ? ` (kept from file, not simulated: ${s.keptFromFile.join('; ')})` : ''}`);
   }
   return L.join('\n');
