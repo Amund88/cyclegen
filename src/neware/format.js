@@ -413,7 +413,8 @@ export function readNeware(xmlText) {
     declaredSteps: Number(config.Step_Info['@_Num']),
   };
   if (String(meta.version) !== '15') warnings.push(`File is config version ${meta.version}; this reader was written for version 15.`);
-  if (meta.scale !== 1000) warnings.push(`Head_Info Scale is ${meta.scale}, not 1000 — unit conversion may be off.`);
+  if (hv('Scale') == null) warnings.push('Head_Info has no Scale; values were read assuming Scale 1000.');
+  else if (meta.scale !== 1000) warnings.push(`Head_Info Scale is ${hv('Scale')}, not 1000 — unit conversion may be off.`);
   let extras = { fileMeta: {}, names: [], steps: new Map() };
   try { extras = fileExtras(orderedParser.parse(xmlText)); } catch { /* the main parse succeeded: go on without extras */ }
   meta.fileMeta = extras.fileMeta;
@@ -525,7 +526,8 @@ export function readNeware(xmlText) {
     };
   });
 
-  if (!steps.length || steps[steps.length - 1].type !== 'End') warnings.push('File does not end with an End step.');
+  if (!steps.length) throw new Error('The file has no steps.');
+  if (steps[steps.length - 1].type !== 'End') warnings.push('File does not end with an End step.');
   if (meta.startStep !== 1 && !(meta.startStep >= 1 && meta.startStep <= steps.length)) {
     warnings.push(`Head_Info Start_Step is ${hv('Start_Step')}, which is not a step of this file.`);
   }

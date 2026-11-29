@@ -38,6 +38,20 @@ function axisUnit(span, end = 0) {
   return timeUnit(Math.min(Math.max(span, end / 20), span * 10));
 }
 
+// Deep into a long run a zoom of seconds or minutes would label ticks 1621940 s:
+// there, ticks read as test-clock time instead (18d 18:32:20).
+const CLOCK_FROM = 10000; // labels of this many units or more switch to clock time
+export function clock(t, step) {
+  const d = Math.floor(t / 86400);
+  let r = t - d * 86400;
+  const hh = Math.floor(r / 3600); r -= hh * 3600;
+  const mm = Math.floor(r / 60); r -= mm * 60;
+  const p2 = (x) => String(x).padStart(2, '0');
+  const dec = step < 1 ? Math.min(3, Math.ceil(-Math.log10(step))) : 0;
+  const ss = step < 60 ? `:${r.toFixed(dec).padStart(dec ? dec + 3 : 2, '0')}` : '';
+  return `${d ? `${d}d ` : ''}${p2(hh)}:${p2(mm)}${ss}`;
+}
+
 function timeUnit(span) {
   if (span <= 300) return { div: 1, name: 's' };
   if (span <= 5 * 3600) return { div: 60, name: 'min' };
@@ -326,22 +340,27 @@ export class TimeChart {
       const nT = Math.max(4, Math.floor(g.pw / 90));
       const realStep = (real(tb) - real(ta)) / nT / u.div;
       const dec = Math.min(3, Math.max(u.div >= 3600 ? 1 : 0, Math.ceil(-Math.log10(Math.max(realStep, 1e-9)))));
+      const useClock = real(tb) / u.div >= CLOCK_FROM;
       for (let j = 0; j < nT; j += 1) { // last tick would collide with the axis label
         const t = ta + ((tb - ta) * j) / nT;
         const xx = X(t);
         P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
-        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+(real(t) / u.div).toFixed(dec)}</text>`);
+        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${useClock ? clock(real(t), realStep * u.div) : +(real(t) / u.div).toFixed(dec)}</text>`);
       }
-      P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">test time, ${u.name}</text>`);
+      P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">test time${useClock ? '' : `, ${u.name}`}</text>`);
     } else {
       const u = axisUnit(tb - ta, tb);
-      for (const tk of ticks(ta / u.div, tb / u.div, Math.max(4, Math.floor(g.pw / 75)), [1, 2, 3, 5, 6])) {
+      const useClock = tb / u.div >= CLOCK_FROM;
+      // clock labels are wider: fewer ticks
+      const tks = ticks(ta / u.div, tb / u.div, Math.max(useClock ? 2 : 4, Math.floor(g.pw / (useClock ? 120 : 75))), [1, 2, 3, 5, 6]);
+      const step = tks.length > 1 ? (tks[1] - tks[0]) * u.div : tb - ta;
+      for (const tk of tks) {
         const xx = X(tk * u.div);
         if (xx > g.RX - 16) continue; // would run into the "time, h" label
         P.push(`<line x1="${xx}" x2="${xx}" y1="${g.laneTop + g.laneH + 3}" y2="${g.laneTop + g.laneH + 7}" class="tc-axis"/>`);
-        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${+tk.toFixed(4)}</text>`);
+        P.push(`<text class="tc-num" x="${xx}" y="${g.axTop + 3}" text-anchor="middle">${useClock ? clock(tk * u.div, step) : +tk.toFixed(4)}</text>`);
       }
-      P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">time, ${u.name}</text>`);
+      P.push(`<text class="tc-lbl" x="${g.RX + 7}" y="${g.axTop + 3}">time${useClock ? '' : `, ${u.name}`}</text>`);
     }
 
     // axis breaks: // on the voltage-pane baseline and on the time axis
@@ -434,6 +453,7 @@ export class TimeChart {
         e.preventDefault();
         const a = Math.min(Math.max(0, this.view[0] + (dx / this.g.pw) * span), dur - span);
         this.zoomTo(a, a + span);
+        this.hover(pos(e)); // the moment under the cursor changed
         return;
       }
       // zooming out when already showing everything: let the page scroll
@@ -449,6 +469,7 @@ export class TimeChart {
       if (a < 0) { b -= a; a = 0; }
       if (b > dur) { a -= b - dur; b = dur; }
       this.zoomTo(a, b);
+      this.hover(p); // the moment under the cursor changed
     }, { passive: false });
 
     el.addEventListener('pointerdown', (e) => {
@@ -510,7 +531,7 @@ export class TimeChart {
     this.cross.style.top = `${g.vTop}px`;
     this.cross.style.height = `${g.laneTop + g.laneH - g.vTop}px`;
     this.tip.innerHTML = `
-      <div class="tt-t">${fmtDuration(d.sim.tReal ? d.sim.tReal[k] + (t - d.sim.t[k]) : t, { precise: true })}</div>${this.breakNear(p.x, g)}
+      <div class="tt-t">${fmtDuration(d.sim.tReal ? d.sim.tReal[k] + (t - d.sim.t[k]) : t, { precise: true, parts: this.view[1] - this.view[0] < 3600 ? 4 : 2 })}</div>${this.breakNear(p.x, g)}
       <div><span class="tt-v">${d.sim.v[k].toFixed(3)} V</span>  <span class="tt-c">${c > 0 ? '+' : c < 0 ? '−' : ''}${fmtRate(Math.abs(c))}</span> <span class="tt-dim">${fmtAmps(Math.abs(c) * d.cell.capacityAh)}</span></div>
       <div class="tt-dim">${d.sim.soc[k] <= FRESH_SOC + 5e-4 ? 'fresh cell, 0 V' : d.sim.soc[k] < 0 ? 'below 0 % SOC (fresh cell)' : `SOC ${(d.sim.soc[k] * 100).toFixed(1)} %`}</div>
       ${step ? `<div>Step ${ex.stepIndex + 1} · ${esc(STEP_TYPES[step.type]?.label ?? step.type)}${step.label ? ` · ${esc(step.label)}` : ''}${runs > 1 ? ` · run ${ex.pass}/${runs}` : ''}</div>

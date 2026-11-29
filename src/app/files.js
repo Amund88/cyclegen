@@ -39,7 +39,7 @@ export function importToBuild(text, name) {
     const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
     p.start = inferStart(p, state.cell.initialSoc);
     replaceProtocol(p);
-    const msg = `Imported ${p.steps.length} steps; currents converted at ${state.cell.capacityAh} Ah; starts at ${p.start.empty ? '0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (change under Start).`;
+    const msg = `Imported ${p.steps.length} step${p.steps.length === 1 ? '' : 's'}; currents converted at ${state.cell.capacityAh} Ah; starts at ${p.start.empty ? '0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (change under Start).`;
     if (file.warnings.length) toast(`${msg} ${file.warnings.join(' ')}`, 'error'); else toast(msg);
   } catch (err) {
     toast(err.message, 'error');

@@ -123,4 +123,36 @@ describe('app', () => {
     expect(rest.time).toBe(before);
     expect(document.querySelector('#toast').textContent).toMatch(/ambiguous/);
   });
+
+  it('loading another example closes the formation form', async () => {
+    const { state } = app.state;
+    state.tab = 'build';
+    const sel = document.querySelector('#example');
+    sel.value = 'formation';
+    sel.dispatchEvent(new Event('change'));
+    await tick();
+    expect(document.querySelector('#formpanel').hidden).toBe(false);
+    sel.value = 'cycleLife';
+    sel.dispatchEvent(new Event('change'));
+    await tick();
+    expect(state.showFormation).toBe(false);
+    expect(document.querySelector('#formpanel').hidden).toBe(true);
+  });
+
+  it('the choice dialog takes focus itself, so the Enter that opened it cannot answer it', async () => {
+    const { choose } = await import('../src/app/dom.js');
+    globalThis.answers.push(null);
+    const p = choose('q?', ['A', 'B']);
+    const d = document.querySelector('dialog.choose');
+    expect(d.tabIndex).toBe(-1);
+    expect(await p).toBe(null);
+  });
+
+  it('SOC below 0 reads as 0 V only for a fresh cell, otherwise as an over-discharge', async () => {
+    const { socText } = await import('../src/app/render.js');
+    expect(socText(-0.02, true)).toBe('0 V');
+    expect(socText(-0.27, false)).toBe('−27 %');
+    expect(socText(0.5, false)).toBe('50 %');
+  });
 });
+

@@ -39,15 +39,17 @@ export function render() {
 // Re-render after the current event, keeping focus and caret.
 export const rerender = () => setTimeout(() => preserveEdit(render));
 
-// SOC for display; below 0 % only happens for a fresh cell on its way up from 0 V.
-export function socText(soc) {
-  if (soc <= FRESH_SOC + 5e-4) return '0 V';
-  return `${Math.max(0, Math.round(soc * 100))} %`;
+// SOC for display. Below 0 % is either a fresh cell on its way up from 0 V (the model's
+// stand-in for it) or an over-discharge (run past a safety trip): only the first reads "0 V".
+export function socText(soc, fresh = true) {
+  if (soc < 0 && fresh && soc <= FRESH_SOC + 5e-4) return '0 V';
+  if (soc < 0 && fresh) return '0 %';
+  return `${Math.round(soc * 100)} %`.replace('-', '−');
 }
-function socRangeText(sum) {
+function socRangeText(sum, fresh) {
   const [lo, hi] = sum.socRange;
-  const from = lo <= FRESH_SOC + 5e-4 ? 'from 0 V' : `SOC ${socText(lo)}`;
-  return `${from} – ${socText(hi)}`;
+  const from = fresh && lo <= FRESH_SOC + 5e-4 ? 'from 0 V' : `SOC ${socText(lo, fresh)}`;
+  return `${from} – ${socText(hi, fresh)}`;
 }
 
 function countText(issues, extra = 0) {
@@ -106,7 +108,7 @@ function renderStatus(v, S, sum, fileWarn) {
   // after an edit the last result is for the previous protocol until the new one arrives
   const stale = editable && S.sim && B.lintedFor !== snapshotKey(p, simCell('build'), simOptions('build'));
   const sumHtml = sum && !stale
-    ? `<span class="muted"${S.sim.stopped === 'budget' ? ' title="Too long to simulate completely: this is how far the simulation got."' : ''}>${S.sim.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum)}</span><span class="sep">·</span>`
+    ? `<span class="muted"${S.sim.stopped === 'budget' ? ' title="Too long to simulate completely: this is how far the simulation got."' : ''}>${S.sim.stopped === 'budget' ? '≥ ' : ''}${fmtDuration(sum.duration)}</span><span class="sep">·</span><span class="muted">${socRangeText(sum, simCell(v).startEmpty)}</span><span class="sep">·</span>`
     : (p.steps.length ? `<span class="muted">${S.issues.some((x) => x.code === 'sim-failed') ? 'simulation failed' : 'simulating…'}</span><span class="sep">·</span>` : '');
   setHtml($(`#status-${v}`), `${lead}<span class="sep">·</span><span class="muted">${p.steps.length} step${p.steps.length === 1 ? '' : 's'}</span><span class="sep">·</span>${sumHtml}${countText(S.issues, fileWarn.length)}
     <span class="grow"></span>
@@ -178,16 +180,18 @@ export function renderRunInfo(v) {
   const el = $(`#runinfo-${v}`);
   if (!dur || !ch.view) { el.textContent = ''; return; }
   const [a, b] = ch.view;
+  // enough parts that both ends of a short window read differently (18d 18h 32m 20s – 18d 18h 32m 22s)
+  const parts = b - a < 60 ? 4 : 3;
   const z = ch.data?.sim?.tReal ? ch.data.sim : null;
   if (z) {
     const skipped = z.breaks.reduce((n, x) => n + x.runs, 0);
     const long = z.breaks.some((x) => x.kind === 'time');
     const cut = `loops show 2 runs${skipped ? ` (${skipped} cut)` : ''}${long ? ' · long steps shortened' : ''}`;
     el.textContent = a <= 0 && b >= z.duration ? `${cut} · real time ${fmtDuration(z.realDuration)}`
-      : `${fmtDuration(z.realT(a), { parts: 3 })} – ${fmtDuration(z.realT(b), { parts: 3 })} of ${fmtDuration(z.realDuration)} · ${cut}`;
+      : `${fmtDuration(z.realT(a), { parts })} – ${fmtDuration(z.realT(b), { parts })} of ${fmtDuration(z.realDuration)} · ${cut}`;
     return;
   }
-  el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a, { parts: 3 })} – ${fmtDuration(b, { parts: 3 })} of ${fmtDuration(dur)}`;
+  el.textContent = a <= 0 && b >= dur ? `whole run · ${fmtDuration(dur)}` : `${fmtDuration(a, { parts })} – ${fmtDuration(b, { parts })} of ${fmtDuration(dur)}`;
 }
 
 export function renderDetail(v, selIdx) {
@@ -225,5 +229,5 @@ export function renderDetail(v, selIdx) {
   });
   const ah = Math.abs(ex.socEnd - ex.socStart) * cellOf(v).capacityAh;
   cap.innerHTML = `<b>${fmtDuration(d, { precise: true })}</b> · ended by <b class="${ex.reason.startsWith('safety') || ex.reason === 'runaway' ? 'bad' : ''}">${esc(reasonText(ex.reason))}</b> at ${ex.vEnd.toFixed(3)} V
-    · SOC ${socText(ex.socStart)} → ${socText(ex.socEnd)} · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
+    · SOC ${socText(ex.socStart, simCell(v).startEmpty)} → ${socText(ex.socEnd, simCell(v).startEmpty)} · ${ah.toFixed(3)} Ah · starts at ${fmtDuration(ex.t0)}`;
 }

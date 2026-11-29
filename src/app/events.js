@@ -32,6 +32,7 @@ function wireTopBar() {
     e.target.value = '';
     if (!ex) return;
     if (key === 'formation') { state.showFormation = true; render(); $('#fp-wettingH')?.focus(); return; }
+    state.showFormation = false; // another example replaces the draft: the formation form no longer applies
     replaceProtocol(ex.build(state.cell));
   });
   let importTarget = 'build';

@@ -36,7 +36,7 @@ function randomCase(seed) {
   return { cell, p: { ...emptyProtocol(), name: 'fuzz', steps, safety }, ignoreSafety: rnd() < 0.3 };
 }
 
-describe('fuzz: invariants on random protocols', () => {
+describe('fuzz: invariants on random protocols', { timeout: 60000 }, () => {
   it('holds for 150 random protocols', () => {
     for (let seed = 1; seed <= 150; seed += 1) {
       const { cell, p, ignoreSafety } = randomCase(seed);

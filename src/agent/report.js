@@ -96,7 +96,7 @@ export function buildReport(protocol, cell, sim, issues) {
       stepRuns: sum.execs,
       equivalentFullCycles: +sum.efc.toFixed(2),
       // below 0 % is the model's stand-in for a fresh cell at 0 V, not a real SOC
-      socRange: `${sum.socRange[0] < 0 && sum.socRange[0] >= FRESH_SOC - 1e-6 ? '0 V (fresh cell)' : pct(sum.socRange[0])} – ${pct(sum.socRange[1])}`,
+      socRange: `${cell.startEmpty && sum.socRange[0] <= FRESH_SOC + 5e-4 ? '0 V (fresh cell)' : pct(sum.socRange[0])} – ${pct(sum.socRange[1])}`,
       stoppedBy: sum.stopped === 'end' ? 'end of protocol' : sum.stopped === 'end-mid' ? 'End step in the middle of the file' : sum.stopped,
     } : null,
     counts: countBySeverity(issues),

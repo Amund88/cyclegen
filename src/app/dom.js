@@ -26,14 +26,19 @@ export function choose(message, options) {
     d.className = 'choose';
     d.innerHTML = `<p>${esc(message)}</p><div class="choose-actions">${options.map((o, k) => `<button class="btn${k === 0 ? ' primary' : ''}" data-k="${k}">${esc(o)}</button>`).join('')}</div>`;
     let result = null;
+    // The dialog often opens from an Enter in a field (the capacity box): that same key
+    // press must not land on the first button (showModal focuses it) and answer the
+    // question unread, so the dialog itself takes focus; Tab reaches the buttons.
+    d.tabIndex = -1;
     d.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]');
-      if (b) { result = Number(b.dataset.k); d.close(); }
+      if (!b) return;
+      result = Number(b.dataset.k);
+      d.close();
     });
     d.addEventListener('close', () => { d.remove(); resolve(result); });
     document.body.append(d);
-    if (typeof d.showModal === 'function') d.showModal();
-    else { d.remove(); resolve(null); } // no <dialog> support: treat as cancelled
+    if (typeof d.showModal === 'function') { d.showModal(); d.focus(); } else { d.remove(); resolve(null); } // no <dialog> support: treat as cancelled
   });
 }
 
