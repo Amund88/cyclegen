@@ -30,7 +30,7 @@ const ALIASES = {
 };
 
 const CELL_KEYS = ['chemistry', 'capacityAh', 'vMax', 'vMin', 'maxChargeC', 'maxDischargeC', 'r0', 'r1', 'tau'];
-const TOP_KEYS = ['name', 'remark', 'cell', 'start', 'safety', 'record', 'exportMode', 'startStep', 'steps', '_file', '$schema', 'notes'];
+const TOP_KEYS = ['name', 'remark', 'cell', 'start', 'safety', 'record', 'exportMode', 'startStep', 'steps', '_file', '$schema', 'notes', 'basedOn'];
 const STEP_COMMON = ['type', 'name', 'label', 'safety', 'record', '_file', 'note'];
 const SAFETY_KEYS = ['vUpper', 'vLower', 'cUpper'];
 const RECORD_KEYS = ['time', 'volt', 'curr'];
@@ -106,6 +106,7 @@ export function specToProtocol(spec) {
   const p = { ...emptyProtocol(), name: 'protocol' };
   if (spec.name != null) p.name = String(spec.name);
   if (spec.notes != null) p.notes = spec.notes; // free text, kept so a save from the app doesn't drop it
+  if (spec.basedOn != null) p.basedOn = String(spec.basedOn); // the library file this protocol was made from
   if (spec.remark != null) p.remark = String(spec.remark);
   if (spec.exportMode != null) {
     if (!['one-file', 'split'].includes(spec.exportMode)) bad('exportMode must be "one-file" (pauses become End steps) or "split" (one file per part).');
@@ -291,6 +292,7 @@ export function protocolToSpec(protocol, cell) {
       chemistry: cell.chemistry, capacityAh: cell.capacityAh, vMax: cell.vMax, vMin: cell.vMin,
       maxChargeC: cell.maxChargeC, maxDischargeC: cell.maxDischargeC, r0: cell.r0, r1: cell.r1, tau: cell.tau,
     },
+    ...(protocol.basedOn ? { basedOn: protocol.basedOn } : {}),
     ...(protocol.notes != null ? { notes: protocol.notes } : {}),
     ...(protocol.start ? { start: protocol.start.empty ? { empty: true } : { soc: r9(protocol.start.soc) } } : {}),
     safety: safetyOut(protocol.safety),

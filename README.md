@@ -98,7 +98,8 @@ first, check, plot, summarize, export only when asked). Code: `src/agent/` (spec
 **Protocol library.** `protocols/*.json` is shared by the agent and the app. In `npm run dev` the Build tab lists
 it under **Library…** (opening a spec also sets the cell), **Save to library** writes the draft back as a spec,
 and a spec the agent writes or changes shows up in the app straight away (if it is the one open, the app offers
-the new version). A save never silently overwrites a file that changed on disk since it was opened. The dev
+the new version). **Save as…** builds a new protocol on an earlier one: it saves under a new name (suggesting
+`<name> v2`), records `basedOn`, and leaves the original file as it was; the menu shows what each came from. A save never silently overwrites a file that changed on disk since it was opened. The dev
 server provides this (`tools/protocol-library.mjs`); a built, static app has no library.
 
 The skill is part of the app: it is versioned with the code, and `tests/skill.test.js` fails if its examples, step

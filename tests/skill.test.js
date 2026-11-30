@@ -8,8 +8,10 @@ import { FORMATION_DEFAULTS, EXAMPLES } from '../src/core/examples.js';
 import { CHEMISTRIES } from '../src/core/cell.js';
 
 const dir = '.claude/skills/neware-protocol';
-const skill = readFileSync(`${dir}/SKILL.md`, 'utf8');
-const spec = readFileSync(`${dir}/references/spec.md`, 'utf8');
+// line endings as checked out (CRLF on Windows with core.autocrlf) must not matter
+const text = (f) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+const skill = text(`${dir}/SKILL.md`);
+const spec = text(`${dir}/references/spec.md`);
 const cli = readFileSync('tools/cyclegen.mjs', 'utf8');
 
 describe('neware-protocol skill', () => {

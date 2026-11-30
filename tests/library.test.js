@@ -153,4 +153,41 @@ describe('protocol library', () => {
     expect(read('LFP_check.json').notes).toBe('agent v2'); // untouched
     expect(B.protocol.library.file).toBe('LFP_check-2.json');
   });
+
+  it('Save as… makes a new protocol from an earlier one and leaves the original alone', async () => {
+    const { B } = app.state;
+    pick('LFP_check.json');
+    await tick();
+    const original = fs.readFileSync(path.join(dir, 'LFP_check.json'), 'utf8');
+    B.protocol.steps[1].time = 600; // the change that makes the new version
+    globalThis.answers.push('ok'); // accept the suggested name
+    document.querySelector('#btn-saveas-lib').click();
+    await tick(300);
+    expect(fs.readFileSync(path.join(dir, 'LFP_check.json'), 'utf8')).toBe(original);
+    const v2 = read('LFP_check v2.json');
+    expect(v2.name).toBe('LFP_check v2');
+    expect(v2.basedOn).toBe('LFP_check.json');
+    expect(v2.steps[1].time).toBe(600);
+    expect(v2.notes).toBe('agent v2'); // carried over from the original
+    expect(B.protocol.library.file).toBe('LFP_check v2.json');
+    expect(document.querySelector('#library').innerHTML).toContain('from LFP_check');
+    // Save now writes the new file, not the original
+    B.protocol.steps[1].time = 300;
+    save();
+    await tick(300);
+    expect(read('LFP_check v2.json').steps[1].time).toBe(300);
+    expect(fs.readFileSync(path.join(dir, 'LFP_check.json'), 'utf8')).toBe(original);
+    // undo takes back the rename and the link (the file itself stays)
+    app.state.B.undo.length && (await import('../src/app/edits.js')).actions.undo();
+    await tick();
+    expect(B.protocol.library.file).toBe('LFP_check.json');
+  });
+
+  it('suggests the next free version name', () => {
+    const { nextName } = app.lib;
+    expect(nextName('Formation', [])).toBe('Formation v2');
+    expect(nextName('Formation v2', [])).toBe('Formation v3');
+    expect(nextName('Formation', ['Formation v2.json', 'Formation v3.json'])).toBe('Formation v4');
+  });
 });
+

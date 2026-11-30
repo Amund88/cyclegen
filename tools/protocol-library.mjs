@@ -29,6 +29,7 @@ function list(dir) {
       entry.name = typeof spec.name === 'string' ? spec.name : file.replace(/\.json$/, '');
       entry.cell = spec.cell ? `${spec.cell.chemistry ?? ''} ${spec.cell.capacityAh ?? '?'} Ah`.trim() : '';
       entry.steps = Array.isArray(spec.steps) ? spec.steps.length : 0;
+      if (typeof spec.basedOn === 'string') entry.basedOn = spec.basedOn;
     } catch {
       entry.name = file.replace(/\.json$/, '');
       entry.error = 'not valid JSON';

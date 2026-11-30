@@ -42,6 +42,28 @@ export function choose(message, options) {
   });
 }
 
+// A small modal asking for one line of text (a name). Resolves to the trimmed text,
+// or null when cancelled or left empty.
+export function ask(message, value = '', okLabel = 'OK') {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'choose';
+    d.innerHTML = `<p>${esc(message)}</p><input class="box ask-input" value="${esc(value)}" spellcheck="false">
+      <div class="choose-actions"><button class="btn primary" data-k="ok">${esc(okLabel)}</button><button class="btn" data-k="cancel">Cancel</button></div>`;
+    const input = d.querySelector('input');
+    let result = null;
+    const done = (ok) => { result = ok ? input.value.trim() || null : null; d.close(); };
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]');
+      if (b) done(b.dataset.k === 'ok');
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } });
+    d.addEventListener('close', () => { d.remove(); resolve(result); });
+    document.body.append(d);
+    if (typeof d.showModal === 'function') { d.showModal(); input.focus(); input.select(); } else { d.remove(); resolve(null); }
+  });
+}
+
 // Re-render without losing the user's place: focus, caret and any half-typed value.
 export function preserveEdit(fn) {
   const a = document.activeElement;
@@ -99,6 +121,7 @@ export function buildLayout(root) {
         ${Object.entries(EXAMPLES).filter(([k]) => k !== 'buggy').map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('')}</select>
       <select id="library" aria-label="Protocol library (protocols/ folder)" hidden></select>
       <button class="btn" id="btn-save-lib" hidden>Save to library</button>
+      <button class="btn" id="btn-saveas-lib" hidden title="Save under a new name; the protocol it came from stays as it is">Save as…</button>
       <button class="btn" id="btn-import">Import XML</button>
       <select id="export-mode" aria-label="Export with pauses" hidden><option value="single">One file</option><option value="split">Split at pauses</option></select>
       <button class="btn primary" id="btn-export">Export XML</button>

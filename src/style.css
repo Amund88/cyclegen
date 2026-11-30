@@ -294,7 +294,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 @media (max-width: 700px) {
   .top { gap: 14px; padding: 0 12px; }
   .actions select { display: none; }
-  #btn-save-lib { display: none; } /* the library menu is hidden too; the bar must fit Import + Export */
+  #btn-save-lib, #btn-saveas-lib { display: none; } /* the library menu is hidden too; the bar must fit Import + Export */
   .cellrow, main { padding-left: 12px; padding-right: 12px; }
 }
 
@@ -344,5 +344,6 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 dialog.choose { border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; max-width: 460px; background: var(--bg); }
 dialog.choose::backdrop { background: rgba(0, 0, 0, 0.25); }
 dialog.choose p { margin: 0 0 14px; line-height: 1.45; }
+dialog.choose .ask-input { width: 100%; box-sizing: border-box; margin: 0 0 14px; text-align: left; }
 .choose-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .steps .tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; font-size: 10px; line-height: 14px; vertical-align: 1px; }

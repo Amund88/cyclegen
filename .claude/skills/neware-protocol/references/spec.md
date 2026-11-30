@@ -27,6 +27,7 @@ problem at once, so fix them all and re-run.
 | `exportMode` | no | `"one-file"` (default) or `"split"` |
 | `startStep` | no | step the channel starts at (name, label or 1-based number); default 1 |
 | `notes` | no | free text for you/the user; ignored by the tool |
+| `basedOn` | no | the library file this protocol was made from (`"Formation.json"`); the app's Save as… sets it |
 | `_file` | — | only in specs written by `inspect`: raw file data, leave it alone |
 
 ## Cell

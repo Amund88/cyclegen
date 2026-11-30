@@ -89,6 +89,12 @@ describe('spec -> protocol', () => {
     expect(t).toMatch(/must come before the loop step/);
   });
 
+  it('keeps where a protocol came from (basedOn) through spec -> protocol -> spec', () => {
+    const { protocol, cell } = specToProtocol(base([{ type: 'Rest', time: 60 }], { basedOn: 'Formation.json' }));
+    expect(protocol.basedOn).toBe('Formation.json');
+    expect(protocolToSpec(protocol, cell).basedOn).toBe('Formation.json');
+  });
+
   it('infers the start state like the app and says so', () => {
     const { protocol, notes } = specToProtocol(base([{ type: 'CC_DChg', rate: 1, volt: 2.5 }]));
     expect(protocol.start).toEqual({ empty: false, soc: 1 });

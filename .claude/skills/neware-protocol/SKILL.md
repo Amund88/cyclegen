@@ -41,6 +41,11 @@ edit it by hand and **Save to library** back into the same file. So:
 
 - Use a clear file name (`LFP5Ah_Formation.json`, not `spec.json`), and don't overwrite someone else's
   protocol: pick a new name if the file exists and isn't the one you're working on.
+- **Building on an earlier protocol** ("like last time but 1.5C", "the formation from March with 7 days
+  aging"): find it in `protocols/` (list the folder, read the candidates, ask if more than one fits), copy it
+  to a new file (`<name> v2.json`, or a name that says what changed), set `"basedOn": "<original file>"` and
+  `name`, then edit the copy. Leave the original as it is: it may be the file that ran on a channel. Only
+  change a protocol in place when the user says to.
 - Read the spec again before each edit — the user may have changed it in the app since your last turn — and
   edit that version rather than rewriting the file from memory.
 - Tell the user the file name, so they can open it in the app.

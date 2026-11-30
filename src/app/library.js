@@ -9,8 +9,8 @@
 import { specToProtocol, protocolToSpec, SpecError } from '../agent/spec.js';
 import { toAscii, escapeHtml as esc } from '../core/format.js';
 import { state, B } from './state.js';
-import { $, toast, choose } from './dom.js';
-import { replaceProtocol } from './edits.js';
+import { $, toast, choose, ask } from './dom.js';
+import { replaceProtocol, commit } from './edits.js';
 
 export const libraryAvailable = !!import.meta.env?.DEV;
 let entries = [];
@@ -35,9 +35,11 @@ export function renderLibrary() {
   btn.hidden = !libraryAvailable;
   if (!libraryAvailable) return;
   const cur = B.protocol.library?.file;
+  const as = $('#btn-saveas-lib');
+  if (as) as.hidden = !libraryAvailable;
   sel.innerHTML = `<option value="">${cur ? `Library: ${esc(cur)}` : 'Library…'}</option>${
     entries.length
-      ? entries.map((e) => `<option value="${esc(e.file)}">${esc(e.name)}${e.cell ? ` · ${esc(e.cell)}` : ''}${e.error ? ' (unreadable)' : ''}</option>`).join('')
+      ? entries.map((e) => `<option value="${esc(e.file)}">${esc(e.name)}${e.cell ? ` · ${esc(e.cell)}` : ''}${e.basedOn ? ` · from ${esc(e.basedOn.replace(/\.json$/, ''))}` : ''}${e.error ? ' (unreadable)' : ''}</option>`).join('')
       : '<option value="" disabled>No protocols in protocols/ yet</option>'}`;
   btn.title = cur ? `Save to protocols/${cur}` : 'Save to protocols/ as a spec the AI agent can read too';
 }
@@ -112,6 +114,41 @@ export async function saveToLibrary() {
   } else toast(`Save failed: ${r.json?.error ?? r.body}`, 'error');
 }
 
+// A name for the next version of a protocol: "X" -> "X v2", "X v2" -> "X v3", free in the library.
+export function nextName(name, taken = entries.map((e) => e.file)) {
+  const m = String(name || 'protocol').match(/^(.*?)(?:\s+v(\d+))?$/);
+  const base = m[1] || 'protocol';
+  let k = m[2] ? Number(m[2]) + 1 : 2;
+  while (taken.includes(slug(`${base} v${k}`))) k += 1;
+  return `${base} v${k}`;
+}
+
+// Save the draft as a new protocol, leaving the one it came from as it is. The new spec
+// records where it came from (basedOn), and Build now edits the new file.
+export async function saveAsToLibrary() {
+  const p = B.protocol;
+  if (!p.steps.length) { toast('Nothing to save yet.', 'error'); return; }
+  const from = p.library?.file ?? null;
+  const name = await ask(from ? `Save as a new protocol based on protocols/${from} (which stays as it is). Name:` : 'Save to the library as:', from ? nextName(p.name) : p.name, 'Save');
+  if (!name) return;
+  const file = slug(name);
+  let ifMatch;
+  if (entries.some((e) => e.file === file)) {
+    if (file === from) { await saveToLibrary(); return; } // same name: that's a plain save
+    const pick = await choose(`protocols/${file} already exists.`, ['Overwrite it', 'Cancel']);
+    if (pick !== 0) return;
+    ifMatch = '*';
+  }
+  const draft = { ...p, name, ...(from ? { basedOn: from } : {}) };
+  const text = `${JSON.stringify(protocolToSpec(draft, state.cell), null, 2)}\n`;
+  const r = await put(file, text, ifMatch);
+  if (r.status !== 200 && r.status !== 201) { toast(`Save failed: ${r.json?.error ?? r.body}`, 'error'); return; }
+  // one undo step: the name and the file link change together
+  commit((cur) => { cur.name = name; if (from) cur.basedOn = from; cur.library = { file, hash: r.json?.hash ?? null }; });
+  await refreshLibrary();
+  toast(`Saved as protocols/${file}${from ? ` (based on ${from}, which is unchanged)` : ''}.`);
+}
+
 // The file the draft came from changed on disk (usually the agent editing it): offer it.
 async function onChanged({ file }) {
   await refreshLibrary();
@@ -136,6 +173,7 @@ export function wireLibrary() {
     if (file) openFromLibrary(file);
   });
   $('#btn-save-lib').addEventListener('click', saveToLibrary);
+  $('#btn-saveas-lib').addEventListener('click', saveAsToLibrary);
   import.meta.hot?.on('protocols:changed', onChanged);
   refreshLibrary();
 }
