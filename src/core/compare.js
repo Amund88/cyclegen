@@ -139,7 +139,8 @@ export function compareRuns(file, runs, sim = null) {
       if (r.capAh <= s.si.capAh * 1.02) add('info', 'cap-confirmed', `${label(s, i)}: stopped at its capacity limit, ${fmtAh(r.capAh)} measured for ${fmtAh(s.si.capAh)} set, so the capacity unit is read correctly.`, i);
     }
     const cur = isCurrentStep(s.type);
-    const execs = sim ? sim.execs.filter((e) => e.stepIndex === i) : [];
+    // a simulation that tripped or got stuck (often: the wrong cell row) says nothing about times
+    const execs = sim && ['end', 'end-step', 'end-mid', 'budget'].includes(sim.stopped) ? sim.execs.filter((e) => e.stepIndex === i) : [];
     rows.push({
       step: i + 1,
       type: s.type === 'Unknown' ? codeName(s.code) : typeName(s),
@@ -185,9 +186,14 @@ export function comparePlans(planned, actual) {
   const add = (code, message, stepIndex) => out.push({ severity: 'error', code, message, stepIndex });
   const a = planned.steps;
   const b = actual.steps;
+  const n = Math.min(a.length, b.length);
+  const otherType = a.slice(0, n).filter((s, i) => s.code !== b[i].code).length;
+  if (otherType > 2 && otherType > n / 3) {
+    return [{ severity: 'error', code: 'plan-other', message: `This looks like a different protocol: ${otherType} of the first ${n} steps have another type (the plan has ${plural(a.length, 'step')}, the tester's file ${b.length}).` }];
+  }
   if (a.length !== b.length) out.push({ severity: 'error', code: 'plan-length', message: `The plan has ${plural(a.length, 'step')}, the tester's file has ${b.length}.` });
   if (planned.meta.startStep !== actual.meta.startStep) out.push({ severity: 'error', code: 'plan-start', message: `The plan starts at step ${planned.meta.startStep}, the tester's file at step ${actual.meta.startStep}.` });
-  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+  for (let i = 0; i < n; i += 1) {
     if (a[i].code !== b[i].code) { add('plan-type', `Step ${i + 1}: planned ${label(a[i], i).replace(/^.*?\((.*)\)$/, '$1')}, the tester's file has ${label(b[i], i).replace(/^.*?\((.*)\)$/, '$1')}.`, i); continue; }
     const diffs = [];
     const check = (list, x, y) => {

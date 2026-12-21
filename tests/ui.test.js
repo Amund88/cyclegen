@@ -67,7 +67,7 @@ describe('app', () => {
     expect(el.textContent).toMatch(/The order differs/);
     el.querySelector('#btn-plan').click();
     await tick();
-    expect(el.textContent).toMatch(/plan → tester's file|match the plan|The plan/);
+    expect(el.textContent).toMatch(/looks like a different protocol/);
     app.sim.openFileText(file(), 'f.xml');
     await tick();
     expect(el.hidden).toBe(true);

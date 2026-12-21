@@ -103,6 +103,14 @@ describe('measured data vs. step file', () => {
     expect(c.rows[1].ended).toEqual({ 'cutoff voltage': 2 });
   });
 
+  it('shows simulated times only from a simulation that ran, not one that tripped', async () => {
+    const d = await readNdax(ndax(GOOD));
+    const sim = (stopped) => ({ stopped, execs: [{ stepIndex: 0, t0: 0, t1: 60 }] });
+    const first = (stopped) => compareRuns(readNeware(d.stepXml), d.runs, sim(stopped)).rows[0].simulated;
+    expect(first('end')).toBe(60);
+    expect(first('safety-lower')).toBeNull();
+  });
+
   it('a test that is still running is not an error', async () => {
     const c = await compare([rest, chg, { ...dchg, t: 600, cap: 0.0003 }]);
     expect(c.finished).toBe(false);

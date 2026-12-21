@@ -47,7 +47,7 @@ describe('neware-protocol skill', () => {
   });
 
   it('uses only commands and examples the CLI has', () => {
-    for (const cmd of [...skill.matchAll(/cyclegen\.mjs (\w+)/g)].map((m) => m[1])) expect(cli, cmd).toMatch(new RegExp(`^  ${cmd}\\(`, 'm'));
+    for (const cmd of [...skill.matchAll(/cyclegen\.mjs (\w+)/g)].map((m) => m[1])) expect(cli, cmd).toMatch(new RegExp(`^  (?:async )?${cmd}\\(`, 'm'));
     for (const ex of ['formationCycling', 'cycleLife']) expect(EXAMPLES[ex]).toBeTruthy();
   });
 
