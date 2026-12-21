@@ -180,18 +180,21 @@ was found):
   ([`dicts.py`](https://github.com/Solid-Energy-Systems/NewareNDA/blob/master/NewareNDA/dicts.py)) matches the
   app's codes for every type both list (1–5, 7) and gives 19 = CV_DChg, 20 = CCCV_DChg, as assumed here. It also
   names codes the app keeps but doesn't model (8/9 CP, 10 CR, 13 Pause, 16 Pulse, 17 SIM, 21 Control, 22 OCV,
-  26/27 CP-CV); Inspect shows those names. Strong evidence, but from data files, not step files.
+  26/27 CP-CV); Inspect shows those names. Strong evidence, but from data files.
+  The same Issue60 file ties codes 1, 2, 4 and 5 (CC charge, CC discharge, rest, loop) in a BTS 8 *step file* to what
+  the channel did. For BTS 7 step files, and for the other codes, it is still unconfirmed.
 - **`Curr` on CV steps.** The BTS 7.6 manual (section 3.2) says the Current column "limits the maximum current
   output value of the channel in the CVC step". Its CV discharge example adds that without a current "the
   starting current ... may reach the full scale current". That supports reading `Curr` as a current limit on CV
   steps. The manual has no example of a pure CV *charge*.
-- **`Cycle_Count`.** Not settled. The BTS 7.6 manual says a cycle step set to 5 means the block "will be
-  performed 5 times", which suggests N runs in total (as assumed), but it doesn't say so outright.
+- **`Cycle_Count`.** The total number of runs, as assumed, in BTS 8: in a public BTS 8 test (NewareNDA's Issue60
+  file, step file and data together) all 7 finished loops with `Cycle_Count` 3 ran exactly 3 times. **BTS 7 is still
+  unconfirmed**; its manual (7.6) says a cycle step set to 5 "will be performed 5 times", which points the same way.
 - **`Cap` unit.** Not settled: the manuals don't say how the capacity limit is stored. ×3.6e9 (µA·s) is consistent
   with the time and current units, but unconfirmed.
 
-Still to confirm against BTS itself: the `Cycle_Count` meaning, the `Cap` unit, `Curr` on a pure CV charge, and
-the step codes in a step file.
+Still to confirm on BTS 7: the `Cycle_Count` meaning, the `Cap` unit, `Curr` on a pure CV charge, and the step codes
+in a step file. Still to confirm on BTS 8: the `Cap` unit, `Curr` on a pure CV charge, and the codes not named above.
 
 `examples/bts-check.xml` (written by `node tools/bts-check.mjs`) answers all four in about 40 minutes on a 1 Ah
 cell at 30–70 % SOC: open it in BTS and check the step names, run it, then compare the data with the notes at the
