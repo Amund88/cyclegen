@@ -7,13 +7,15 @@
 //   capacity uA*s     (Ah x 3.6e9)
 // All values are written as integers.
 //
-// BTS 8 step files (config version 17) can be read but not written. They leave Is_Select
+// BTS 8 step files (config version 17) are read here and written, on trial, by bts8.js; an
+// opened BTS 8 file is never written back. They leave Is_Select
 // out on fields that are set, and with Scale = 1 hold currents in mA (decimals) and
 // capacity in mA*s; voltage and time are as above. See README "BTS 8 step files".
 
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
-import { STEP_TYPES, CODE_TO_TYPE, makeStep, splitAtPauses, loopCount } from '../core/protocol.js';
+import { STEP_TYPES, CODE_TO_TYPE, isPower, makeStep, splitAtPauses, loopCount } from '../core/protocol.js';
 import { toAscii } from '../core/format.js';
+import { writeBts8 } from './bts8.js';
 
 export const UNITS = { volt: 1e4, curr: 1e6, time: 1e3, cap: 3.6e9 };
 // Current units confirmed against the measured current in a BTS 8 data file. Capacity is
@@ -21,7 +23,11 @@ export const UNITS = { volt: 1e4, curr: 1e6, time: 1e3, cap: 3.6e9 };
 const UNITS_SCALE1 = { ...UNITS, curr: 1e3, cap: 3.6e6 };
 // Version 17 is the only BTS 8 version seen so far.
 export const isBts8 = (fileMeta) => Number(fileMeta?.version) >= 17;
-export const BTS8_NO_EXPORT = 'This protocol was opened from a BTS 8 step file. Writing BTS 8 files is not supported yet, and a BTS 7 copy of it could be wrong, so it is not exported.';
+export const BTS8_NO_EXPORT = 'This protocol was opened from a BTS 8 step file. Writing such a file back is not supported: settings could be lost or changed on the way, so it is not exported.';
+export const BTS8_KEEP_NO_EXPORT = 'This protocol carries settings from an opened file that can\'t be converted to BTS 8. Export it as BTS 7, or build it from new steps.';
+export const BTS8_TRIAL = 'BTS 8 export is a trial: nobody has opened one of these files in BTS 8 yet. Compare every current, voltage, capacity and safety limit in BTS with the plan here before starting.';
+export const wantsBts8 = (p) => p.exportFormat === 'bts8';
+export const CP_NO_EXPORT = 'Constant-power steps can be planned and simulated, but not exported: the unit Neware files use for power is not confirmed, and a wrong one could be off by a factor 1000.';
 const raw = (kind, value) => Math.round(value * UNITS[kind]);
 
 const EOL = '\r\n';
@@ -80,9 +86,25 @@ const xmlAttr = (s) => toAscii(s)
   .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
   .replace(/[^\x00-\x7e]/gu, (c) => `&#${c.codePointAt(0)};`);
 
+// Anything from an opened file that the BTS 8 writer would drop or change. Head values are
+// compared with what this app itself writes, so its own BTS 7 files can be converted.
+function carriesFile(p) {
+  const fm = p.fileMeta ?? {};
+  const other = (v, usual) => v != null && String(v) !== usual;
+  return !!(fm.extraXml || fm.endKeep || fm.pn) || String(fm.scq?.sel ?? '0') === '1'
+    || other(fm.version, '15') || other(fm.scale, '1000') || other(fm.operate, '65') || other(fm.fileType, 'Step File')
+    || p.steps.some((s) => s.type === 'Unknown' || Object.keys(s.keep ?? {}).length > 0);
+}
+// Why this protocol can't be written to a step file (in its chosen format), or null.
+export const noExport = (p) => (isBts8(p.fileMeta) ? BTS8_NO_EXPORT
+  : p.steps.some((s) => isPower(s.type)) ? CP_NO_EXPORT
+    : wantsBts8(p) && carriesFile(p) ? BTS8_KEEP_NO_EXPORT : null);
+
 // protocol (C-rates) + cell capacity -> XML string
 export function writeNeware(protocol, cell) {
-  if (isBts8(protocol.fileMeta)) throw new Error(BTS8_NO_EXPORT);
+  const why = noExport(protocol);
+  if (why) throw new Error(why);
+  if (wantsBts8(protocol)) return writeBts8(protocol, cell);
   const cap = cell.capacityAh;
   const A = (c) => (c > 0 ? raw('curr', c * cap) : null);
   const V = (v) => (Number.isFinite(v) ? raw('volt', v) : null);
@@ -167,7 +189,7 @@ export function writeNeware(protocol, cell) {
 // One file per part of the protocol (split at off-tester pauses such as
 // degassing). Returns [{ name, xml }]; a protocol without pauses is one file.
 export function exportFiles(protocol, cell) {
-  const base = toAscii(protocol.name || 'protocol').replace(/[^\w.-]+/g, '_');
+  const base = toAscii(protocol.name || 'protocol').replace(/[^\w.-]+/g, '_') + (wantsBts8(protocol) ? '_bts8' : '');
   const parts = splitAtPauses(protocol);
   // Split mode always splits: a pause first or last leaves one part, and that part
   // must not fall back to one-file mode (which would write the pause as an End step).
@@ -612,7 +634,7 @@ export function readNeware(xmlText) {
 // A protocol as readNeware would see its export, for comparing plans. Works for a
 // protocol opened from BTS 8 too: nothing is written to disk.
 // One entry per exported file (split at pauses): { name, file }.
-export const protocolAsFiles = (protocol, cell) => exportFiles({ ...protocol, fileMeta: undefined }, cell)
+export const protocolAsFiles = (protocol, cell) => exportFiles({ ...protocol, fileMeta: undefined, exportFormat: undefined }, cell)
   .map((f) => ({ name: f.name, file: readNeware(f.xml) }));
 
 const sameSafety = (a, b) => a.vUpper === b.vUpper && a.vLower === b.vLower && a.aUpper === b.aUpper;

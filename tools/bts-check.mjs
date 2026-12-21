@@ -18,6 +18,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { emptyProtocol, makeStep } from '../src/core/protocol.js';
 import { writeNeware } from '../src/neware/format.js';
+import { writeBts8 } from '../src/neware/bts8.js';
 import { defaultCell } from '../src/core/cell.js';
 
 const cell = { ...defaultCell('NMC'), capacityAh: 1 };
@@ -39,3 +40,15 @@ p.steps = [
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'examples', 'bts-check.xml');
 fs.writeFileSync(out, writeNeware(p, cell));
 console.log(`wrote ${out}`);
+
+// The same steps for BTS 8, plus a CC-CV charge with its own safety limits (which moves the
+// limits from the file onto the steps). Fixed date and id, so a re-run changes nothing.
+const p8 = {
+  ...p,
+  name: 'bts8-check',
+  remark: 'CycleGen BTS 8 check: units, step codes, CC-CV, limits per step',
+  steps: [...p.steps, makeStep('CCCV_Chg', { rate: 0.2, volt: 3.9, stopRate: 0.05, time: 600, safety: { vUpper: 4.0, vLower: 3.0, cUpper: 0.5 } })],
+};
+const out8 = path.join(path.dirname(out), 'bts8-check.xml');
+fs.writeFileSync(out8, writeBts8(p8, cell, { date: new Date('2026-01-01T00:00:00Z'), guid: '00000000-0000-4000-8000-000000000008' }));
+console.log(`wrote ${out8}`);

@@ -28,6 +28,7 @@ export function render() {
   $('#btn-to-build').disabled = !I.file;
   renderCellRow();
   renderFormPanel();
+  $('#export-format').value = B.protocol.exportFormat === 'bts8' ? 'bts8' : 'bts7';
   const hasPause = B.protocol.steps.some((x) => x.type === 'Pause');
   $('#export-mode').hidden = !hasPause || state.tab !== 'build';
   $('#export-mode').value = B.protocol.exportMode === 'split' ? 'split' : 'single';

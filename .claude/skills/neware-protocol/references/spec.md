@@ -24,6 +24,7 @@ problem at once, so fix them all and re-run.
 | `safety` | no | protocol-wide voltage/current protection; default `"auto"` |
 | `record` | no | data recording intervals; default `{ "time": "10s", "volt": 0.01 }` |
 | `start` | no | simulated start state; inferred from the first current step if missing (the report says what it assumed) |
+| `exportFormat` | no | `"bts7"` (default) or `"bts8"` (trial, see SKILL.md) |
 | `exportMode` | no | `"one-file"` (default) or `"split"` |
 | `startStep` | no | step the channel starts at (name, label or 1-based number); default 1 |
 | `notes` | no | free text for you/the user; ignored by the tool |
@@ -55,6 +56,7 @@ handle for loops and `startStep`), `safety` (its own protection, see below) and 
 | `CC_Chg` / `CC_DChg` | `rate`, `volt` (cutoff), `time`, `cap` | cutoff voltage, time or capacity, whichever comes first |
 | `CCCV_Chg` / `CCCV_DChg` | `rate` (CC current), `volt` (hold voltage), `stopRate`, `time`, `cap` | current falls to `stopRate` in CV, or time or capacity |
 | `CV_Chg` / `CV_DChg` | `volt` (hold), `stopRate`, `rate` (current *limit*, optional), `time`, `cap` | `stopRate`, time or capacity |
+| `CP_Chg` / `CP_DChg` | `power`, `volt` (cutoff), `time`, `cap` | cutoff voltage, time or capacity. **Simulated only: export is refused** |
 | `Cycle` | `target`, `count` | runs the block `target … this step` `count` times in total |
 | `Pause` | `time` (assumed duration, plot only) | off-tester stop, e.g. degassing |
 
@@ -71,6 +73,7 @@ check says so.
 | kind | accepted |
 |---|---|
 | current (`rate`, `stopRate`, `cUpper`) | C-rate number `0.5`; `"0.5C"`, `"C/3"`, `"1/3"`; amps `"1.5A"`, `"150mA"` (converted with `capacityAh`) |
+| `power` | watts for the whole cell: `10`, `"10W"`, `"500mW"` |
 | voltage | `4.2`, `"4.2V"`, `"4200mV"` |
 | time | seconds as a number `1800`; `"90s"`, `"30m"`, `"1h30m"`, `"2d"`, `"1:30:00"` (h:m:s). `"1:30"` is refused as ambiguous |
 | `cap` | fraction of nominal `0.8`; `"80%"`; `"2.4Ah"`, `"500mAh"` |

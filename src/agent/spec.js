@@ -12,7 +12,7 @@ import { CHEMISTRIES, defaultCell } from '../core/cell.js';
 import { STEP_TYPES, STEP_FIELDS, emptyProtocol, newId, inferStart } from '../core/protocol.js';
 import { safetyFor } from '../core/examples.js';
 import { parseDuration } from '../core/format.js';
-import { parseRate } from '../ui/describe.js';
+import { parseRate, parsePower } from '../ui/describe.js';
 
 export class SpecError extends Error {
   constructor(problems) {
@@ -23,14 +23,14 @@ export class SpecError extends Error {
 
 // Step types a spec may use. End is implicit (every file ends with one); Unknown only
 // comes from an opened file (with its _file data).
-export const SPEC_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CV_Chg', 'CV_DChg', 'CCCV_Chg', 'CCCV_DChg', 'Cycle', 'Pause'];
+export const SPEC_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CV_Chg', 'CV_DChg', 'CCCV_Chg', 'CCCV_DChg', 'CP_Chg', 'CP_DChg', 'Cycle', 'Pause'];
 const ALIASES = {
   rest: 'Rest', cc_chg: 'CC_Chg', cc_dchg: 'CC_DChg', cv_chg: 'CV_Chg', cv_dchg: 'CV_DChg',
-  cccv_chg: 'CCCV_Chg', cccv_dchg: 'CCCV_DChg', cycle: 'Cycle', loop: 'Cycle', repeat: 'Cycle', pause: 'Pause',
+  cccv_chg: 'CCCV_Chg', cccv_dchg: 'CCCV_DChg', cp_chg: 'CP_Chg', cp_dchg: 'CP_DChg', cycle: 'Cycle', loop: 'Cycle', repeat: 'Cycle', pause: 'Pause',
 };
 
 const CELL_KEYS = ['chemistry', 'capacityAh', 'vMax', 'vMin', 'maxChargeC', 'maxDischargeC', 'r0', 'r1', 'tau'];
-const TOP_KEYS = ['name', 'remark', 'cell', 'start', 'safety', 'record', 'exportMode', 'startStep', 'steps', '_file', '$schema', 'notes', 'basedOn'];
+const TOP_KEYS = ['name', 'remark', 'cell', 'start', 'safety', 'record', 'exportMode', 'exportFormat', 'startStep', 'steps', '_file', '$schema', 'notes', 'basedOn'];
 const STEP_COMMON = ['type', 'name', 'label', 'safety', 'record', '_file', 'note'];
 const SAFETY_KEYS = ['vUpper', 'vLower', 'cUpper'];
 const RECORD_KEYS = ['time', 'volt', 'curr'];
@@ -113,6 +113,11 @@ export function specToProtocol(spec) {
     else if (spec.exportMode === 'split') p.exportMode = 'split';
   }
 
+  if (spec.exportFormat != null) {
+    if (!['bts7', 'bts8'].includes(spec.exportFormat)) bad('exportFormat must be "bts7" (default) or "bts8" (trial).');
+    else p.exportFormat = spec.exportFormat;
+  }
+
   const readSafety = (x, where) => {
     if (x === 'auto') return safetyFor(cell);
     if (!isObj(x)) { bad(`${where}: must be "auto" or { vUpper, vLower, cUpper } (null switches one off).`); return null; }
@@ -179,6 +184,10 @@ export function specToProtocol(spec) {
     if (r.rate != null) {
       const v = parseRate(r.rate, capAh);
       if (!(v > 0)) bad(`${where}: rate "${r.rate}" is not a current (0.5, "C/3", "1.5A", "150mA").`); else s.rate = v;
+    }
+    if (r.power != null) {
+      const v = parsePower(r.power, capAh);
+      if (!(v > 0)) bad(`${where}: power "${r.power}" is not a power (watts: 10, "10W", "500mW").`); else s.power = v;
     }
     if (r.stopRate != null) {
       const v = parseRate(r.stopRate, capAh);
@@ -298,6 +307,7 @@ export function protocolToSpec(protocol, cell) {
     safety: safetyOut(protocol.safety),
     record: { ...protocol.record },
     ...(protocol.exportMode === 'split' ? { exportMode: 'split' } : {}),
+    ...(protocol.exportFormat ? { exportFormat: protocol.exportFormat } : {}),
     ...(protocol.startId && nameOf.has(protocol.startId) ? { startStep: nameOf.get(protocol.startId) } : {}),
     steps: steps.map((s) => {
       const o = { type: s.type };
@@ -309,6 +319,7 @@ export function protocolToSpec(protocol, cell) {
         if (f.key === 'count') { o.count = Number.isFinite(v) ? v : null; continue; }
         // unset in the app (empty, 0 for a current/time/capacity): leave it out, as the writer does
         if (v == null || !Number.isFinite(v) || (f.key !== 'volt' && v <= 0)) continue;
+        if (f.key === 'power') o.power = r9(v * cell.capacityAh); // the spec holds watts
         else o[f.key] = typeof v === 'number' ? r9(v) : v;
       }
       if (s.safety) o.safety = safetyOut(s.safety);

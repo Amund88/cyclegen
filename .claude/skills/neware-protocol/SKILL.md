@@ -22,7 +22,7 @@ Run from the repo root (`npm install` once if `node_modules` is missing), or cal
 ```
 node tools/cyclegen.mjs check   <spec.json | file.xml>   [--json]          # simulate + check, report
 node tools/cyclegen.mjs plot    <spec.json | file.xml>   [-o out.html]     # HTML report with V/I plot
-node tools/cyclegen.mjs export  <spec.json> [-o dir]     [--force]         # write Neware .xml file(s)
+node tools/cyclegen.mjs export  <spec.json> [-o dir]     [--force] [--bts8]  # write Neware .xml file(s)
 node tools/cyclegen.mjs inspect <file.xml> --capacity <Ah> [--chemistry X] [-o spec.json]
 node tools/cyclegen.mjs compare <data.ndax> [plan.json | plan.xml] [--capacity <Ah>] [--json]
 node tools/cyclegen.mjs formation --capacity <Ah> --chemistry X [--set key=value …] -o spec.json
@@ -89,6 +89,11 @@ changed (e.g. "total time 6d 2h → 5d 20h; step 9 now stops at C/20").
 refuses while the check has errors. Don't pass `--force` on your own: only if the user has heard the error
 and decided to export anyway. Relay the notes `export` prints (amps written for which capacity, where the
 test stops and must be restarted, that step labels are not in the file).
+
+Two limits to state before the user plans around them:
+- **BTS 8** (`--bts8`, or `"exportFormat": "bts8"`) is a trial: no such file has been opened in BTS 8 yet. Say so, and
+  that every value must be compared in BTS before starting. Ask which BTS version the tester runs if it is not known.
+- **Constant power** (`CP_Chg`/`CP_DChg`) can be planned and simulated, not exported in any format.
 
 **Existing files.** For "what does this file do?" use `inspect` with the capacity of the cell it was
 written for (ask if unknown; the report warns when the file's voltages or currents don't fit the cell).

@@ -2,7 +2,7 @@
 
 Two tools on one time axis:
 
-- **Build** — assemble a protocol visually and export a Neware BTS7 step file (`.xml`).
+- **Build** — assemble a protocol visually and export a Neware step file (`.xml`) for BTS 7, or on trial for BTS 8.
 - **Inspect a file** — open an existing Neware step file and see what it will actually do, with bugs flagged.
 
 Both views show the protocol as a **step table** and simulate it on a simple cell model, plotting
@@ -137,6 +137,10 @@ From the simulated run:
 
 ## The simulation model
 
+The curves are typical shapes, not a specific cell. The sodium-ion one (NVPF / hard carbon) is computed from the electrode
+curves of Chayambuka et al., Electrochim. Acta 404 (2022) 139764, as published in [PyBaMM](https://github.com/pybamm-team/PyBaMM).
+Commercial sodium-ion cells often have a layered-oxide cathode instead, with another curve and window: not covered.
+
 OCV(SOC) curve per chemistry (rescaled so 0–100 % SOC spans the cell's min–max voltage), a series resistance
 and one RC pair, with resistances given as overpotential per C (defaults ≈ 50 mΩ for 3 Ah: R₀ 50 mV/C, R₁ 100 mV/C,
 τ 900 s, so a C/2 CC-CV spends ~20 min in CV). CV phases are solved implicitly, with the current varying linearly within
@@ -145,10 +149,6 @@ with adaptive time steps and ends exactly on the limit that fires. Loops follow 
 with count *N* runs its block *N* times in total, and inner loop counters reset when the loop exits.
 
 `tools/oracle/` holds an independent reference simulator (Python, fixed time step, written from this description
-The curves are typical shapes, not a specific cell. The sodium-ion one (NVPF / hard carbon) is computed from the electrode
-curves of Chayambuka et al., Electrochim. Acta 404 (2022) 139764, as published in [PyBaMM](https://github.com/pybamm-team/PyBaMM).
-Commercial sodium-ion cells often have a layered-oxide cathode instead, with another curve and window: not covered.
-
 rather than from the code); `node tools/oracle/compare.mjs` checks the app against it on random protocols.
 
 It is meant for timing, ordering and end conditions — not for predicting capacity or fitting data. Every result
@@ -183,7 +183,7 @@ refused.
 Not expressible in a version-15 step file: stopping on a capacity criterion such as "end when a checkup
 delivers < 70 % of the first checkup". BTS 7.6 IF conditions only cover voltage, time, temperature and current.
 BTS 8/9 can do it with Set (store DischargeAh in User1/User2) plus an Expression jump (e.g.
-`User2-0.7*User1 < 0` → End) in a later step; this app does not write BTS 8 files yet.
+`User2-0.7*User1 < 0` → End) in a later step; this app does not write those steps.
 
 What is known about the open points (searched November 2026; no public step-file spec or BTS-written step file
 was found):
@@ -213,20 +213,30 @@ cell at 30–70 % SOC: open it in BTS and check the step names, run it, then com
 top of `tools/bts-check.mjs`. Also save the file from BTS and drop the saved copy into `tests/fixtures/bts/`:
 every file there is round-trip tested (`npm test`), which checks the reader against a file BTS itself wrote.
 
-### BTS 8 step files (read only)
+### BTS 8 step files
 
-BTS 8 writes config version 17. Such files can be opened, checked and simulated, but **not exported**: a file
-opened from BTS 8 is refused by the export in the app and on the command line, because nothing written here has
-been opened in a real BTS 8 yet. What differs from version 15, seen in two public `.ndax` files (a zip holding
+BTS 8 writes config version 17. Such files can be opened, checked and simulated. A file **opened from BTS 8 is not
+written back**: export refuses it in the app and on the command line.
+
+**Writing BTS 8 files is a trial.** Choose "BTS 8 file (trial)" next to Export, or `export --bts8`; the file name ends in `_bts8`. No file written here
+has been opened in BTS 8 yet, so compare every value in BTS before starting. The layout and units follow the exporter in
+Empa's [aurora-unicycler](https://github.com/EmpaEconversion/aurora-unicycler) (MIT), whose docs say it was tested on
+BTS 8.0.0. It has no CC-CV step, no capacity limit on a step and no safety limits on a step; here those use the version
+15 field names and are a guess. `examples/bts8-check.xml` (1 Ah cell, made by `tools/bts-check.mjs`) holds one of each: open it in BTS 8
+without starting it and compare. Safety limits and recording are written once for the file when all steps share them,
+otherwise on every step. A protocol carrying settings from an opened file that can't be converted is refused.
+
+What differs from version 15, seen in two public `.ndax` files (a zip holding
 `Step.xml` and the measured data) from the
 [NewareNDA](https://github.com/Solid-Energy-Systems/NewareNDA) test data:
 
 - `Is_Select` is left out; a field that is present is set.
 - `Scale` is 1, and currents are in mA with decimals. Confirmed: 0.06644 in the file, 0.0664 mA measured.
   Voltage (0.1 mV) and time (ms) are unchanged, also confirmed against the data.
-- Capacity is read as mA·s, i.e. 1000 times coarser than in version 15, like the current. This is **inferred**: no
-  step in those files stops on capacity. The one capacity protection there reads as exactly 58 Ah, next to a 115 A
-  current limit. A file with a capacity limit on a step gets a warning. Opening the data of a test that stopped on
+- Capacity is read as mA·s, i.e. 1000 times coarser than in version 15, like the current. Two
+  things agree on it: Empa's exporter writes capacity that way, and the one capacity protection in those files reads as
+  exactly 58 Ah, next to a 115 A current limit. No step seen so far stops on capacity, so a file with such a limit gets
+  a note. Opening the data of a test that stopped on
   capacity settles it: the comparison shows measured against set.
 - Current protection is signed: the upper limit guards charge, a negative lower limit guards discharge.
 - `Whole_Prt` holds file-level protection and recording. It is used where a step has none of its own; where the two

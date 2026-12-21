@@ -302,7 +302,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 }
 @media (max-width: 700px) {
   .top { gap: 14px; padding: 0 12px; }
-  .actions select { display: none; }
+  .actions select:not(#export-format) { display: none; } /* the file format stays visible: it decides what Export writes */
   #btn-save-lib, #btn-saveas-lib { display: none; } /* the library menu is hidden too; the bar must fit Import + Export */
   .cellrow, main { padding-left: 12px; padding-right: 12px; }
 }

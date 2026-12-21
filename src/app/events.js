@@ -44,6 +44,7 @@ function wireTopBar() {
     if (f) readFile(f, importTarget === 'inspect' ? openFileText : importToBuild);
   });
   $('#export-mode').addEventListener('change', (e) => commit((p) => { p.exportMode = e.target.value; }));
+  $('#export-format').addEventListener('change', (e) => commit((p) => { p.exportFormat = e.target.value; }));
   $('#btn-export').addEventListener('click', exportBuild);
   $('#btn-sample').addEventListener('click', () => {
     const c = I.cell ?? state.cell;

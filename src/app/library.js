@@ -57,6 +57,7 @@ export async function openFromLibrary(file) {
     let spec;
     try { spec = JSON.parse(text); } catch { throw new Error(`protocols/${file} is not valid JSON.`); }
     const { protocol, cell, notes } = specToProtocol(spec);
+    protocol.exportFormat ??= 'bts7'; // a saved protocol does not take over the draft's file format
     protocol.library = { file, hash };
     replaceProtocol(protocol, { cell: { ...state.cell, ...cell } });
     renderLibrary();

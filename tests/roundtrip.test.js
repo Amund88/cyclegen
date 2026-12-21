@@ -94,7 +94,7 @@ function craftedFile() {
 
 describe('lossless round trip', () => {
   const fixtures = [
-    ...readdirSync('examples').filter((f) => f.endsWith('.xml')).map((f) => join('examples', f)),
+    ...readdirSync('examples').filter((f) => f.endsWith('.xml') && f !== 'bts8-check.xml').map((f) => join('examples', f)),
     ...(existsSync('tests/fixtures/bts') ? readdirSync('tests/fixtures/bts').filter((f) => f.endsWith('.xml')).map((f) => join('tests/fixtures/bts', f)) : []),
   ];
   for (const path of fixtures) {

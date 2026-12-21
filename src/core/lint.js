@@ -2,9 +2,9 @@
 // what the simulated run actually did (end reasons, SOC, safety trips).
 // Every issue: { severity: 'error'|'warn'|'info', code, message, stepIndex?, t? }
 
-import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans, codeName } from './protocol.js';
+import { STEP_TYPES, isCharge, isCurrentStep, isPower, usesCV, loopSpans, codeName } from './protocol.js';
 import { fmtAmps, fmtDuration, fmtRate, fmtVolt, toAscii } from './format.js';
-import { describeKeep, isBts8 } from '../neware/format.js';
+import { describeKeep, isBts8, noExport, wantsBts8, CP_NO_EXPORT, BTS8_KEEP_NO_EXPORT } from '../neware/format.js';
 import { CHEMISTRIES } from './cell.js';
 
 const V_TOL = 0.005;
@@ -25,7 +25,8 @@ export function lint(protocol, cell, sim) {
     return issues;
   }
 
-  const exported = !isBts8(protocol.fileMeta); // a BTS 8 file is never written
+  // Goes to a version 15 file, with whole µA (BTS 8 holds decimals; an opened BTS 8 file is never written).
+  const exported = !isBts8(protocol.fileMeta) && !wantsBts8(protocol);
 
   // ---- per-step parameters ----
   steps.forEach((s, i) => {
@@ -36,7 +37,8 @@ export function lint(protocol, cell, sim) {
       return;
     }
     if (isCurrentStep(s.type)) {
-      const needsRate = !s.type.startsWith('CV_');
+      const needsRate = !s.type.startsWith('CV_') && !isPower(s.type);
+      if (isPower(s.type) && !(s.power > 0)) add('error', 'no-power', `${label(i)}: power must be > 0.`, at);
       if (needsRate && !(s.rate > 0)) add('error', 'no-rate', `${label(i)}: current must be > 0.`, at);
       if (usesCV(s.type) && !Number.isFinite(s.volt)) add('error', 'no-volt', `${label(i)}: hold voltage is required.`, at);
 
@@ -45,6 +47,12 @@ export function lint(protocol, cell, sim) {
         const uA = s[key] * cell.capacityAh * 1e6;
         if (Math.round(uA) >= 1 && Math.abs(Math.round(uA) - uA) > 0.05 * uA) add('warn', 'current-rounded', `${label(i)}: ${what} ${fmtAmps(uA / 1e6)} is written as ${Math.round(uA)} µA, the file's nearest whole µA.`, at);
         if (uA > 0 && Math.round(uA) < 1) add('error', 'current-zero', `${label(i)}: ${what} ${fmtRate(s[key])} is below the file's 1 µA resolution and is written as 0.`, at);
+      }
+
+      // BTS 8 files hold currents down to 1 nA.
+      if (wantsBts8(protocol)) for (const [key, what] of [['rate', 'current'], ['stopRate', 'stop current']]) {
+        const nA = s[key] * cell.capacityAh * 1e9;
+        if (nA > 0 && Math.round(nA) < 1) add('error', 'current-zero', `${label(i)}: ${what} ${fmtRate(s[key])} is below the file's 1 nA resolution and is written as 0.`, at);
       }
 
       const maxC = chg ? cell.maxChargeC : cell.maxDischargeC;
@@ -79,9 +87,15 @@ export function lint(protocol, cell, sim) {
       }
     }
     if (s.type === 'Rest' && !(s.time > 0)) add('error', 'no-limit', `${label(i)}: rest needs a time limit.`, at);
-    if (s.time > 0 && s.time < 1) add('warn', 'tiny-time', `${label(i)}: time limit ${s.time}s is shorter than a second.`, at);
+    if (s.time > 0 && Math.round(s.time * 1e3) < 1) add('error', 'time-zero', `${label(i)}: time limit ${recTime(s.time)} is below 1 ms and is written as 0.`, at);
+    else if (s.time > 0 && s.time < 1) add('warn', 'tiny-time', `${label(i)}: time limit ${s.time}s is shorter than a second.`, at);
     if (s.cap > 1.05) add('warn', 'cap-large', `${label(i)}: capacity limit is ${(s.cap * 100).toFixed(0)} % of nominal.`, at);
   });
+
+  const cp = steps.map((s, i) => (isPower(s.type) ? i + 1 : 0)).filter(Boolean);
+  if (cp.length) add('warn', 'cp-no-export', `Step${cp.length > 1 ? 's' : ''} ${cp.join(', ')}: ${CP_NO_EXPORT}`, { stepIndex: cp[0] - 1 });
+
+  if (noExport(protocol) === BTS8_KEEP_NO_EXPORT) add('warn', 'bts8-keep', BTS8_KEEP_NO_EXPORT);
 
   // ---- loops ----
   const spans = loopSpans(steps);
@@ -159,7 +173,7 @@ export function lint(protocol, cell, sim) {
     const scale = Number(fm.scale);
     if (scale !== 1 && scale !== 1000) add('warn', 'file-scale', `The BTS 8 file declares Head_Info Scale ${fm.scale}, which this app doesn't know: currents and capacities may be off by a factor.`);
     const capAt = steps.map((s, i) => (s.cap > 0 ? i + 1 : 0)).filter(Boolean);
-    if (scale === 1 && capAt.length) add('warn', 'bts8-cap', `Step${capAt.length > 1 ? 's' : ''} ${capAt.join(', ')}: BTS 8 capacity limits are read as mA·s, which is inferred and not confirmed — compare them with BTS.`);
+    if (scale === 1 && capAt.length) add('info', 'bts8-cap', `Step${capAt.length > 1 ? 's' : ''} ${capAt.join(', ')}: BTS 8 capacity limits are read as mA·s, as another exporter writes capacity for BTS 8. Not yet seen on a real step — compare them with BTS.`);
   } else if (fm.scale != null && String(fm.scale) !== '1000') {
     add('warn', 'file-scale', `The file declares Head_Info Scale ${fm.scale}; values were read and are written assuming Scale 1000, so currents, voltages and times may be off by a factor. The exported file keeps Scale ${fm.scale}.`);
   }
@@ -230,6 +244,8 @@ export function lint(protocol, cell, sim) {
   steps.forEach((st, i) => {
     if (!st.record || st.type === 'Cycle' || st.type === 'Pause') return;
     add('info', 'step-record', `${label(i)}: own record condition — ${recText(st.record)} (protocol: ${recText(protocol.record ?? {})}).`, { stepIndex: i });
+    if (st.record.time > 0 && Math.round(st.record.time * 1e3) < 1) add('error', 'record-zero', `${label(i)}: record time ${recTime(st.record.time)} is below 1 ms and is written as 0 — no time-based recording.`, { stepIndex: i });
+    if (st.record.volt > 0 && Math.round(st.record.volt * 1e4) < 1) add('error', 'record-zero', `${label(i)}: record voltage step ${st.record.volt} V is below the file's 0.1 mV resolution and is written as 0.`, { stepIndex: i });
   });
 
   // Record conditions: the file holds whole ms and whole 0.1 mV.
@@ -266,6 +282,7 @@ function lintRun(protocol, cell, sim, add, label) {
     'safety-current': 'Current safety limit trips here — the channel stops the test.',
     runaway: 'SOC runs away (>30 % beyond nominal) — the cutoff is unreachable for this cell. A real cell would be destroyed or the channel would trip.',
     stuck: 'Step ran for 60 days without reaching a limit; simulation stopped.',
+    power: 'The set power is more than the cell can give or take here (within 10C). On the channel the voltage would collapse or the current would hit its limit.',
     budget: 'Protocol is too long to simulate completely; the plot shows the first part only.',
   };
   if (stopMsg[sim.stopped] && last) {
@@ -317,6 +334,10 @@ function lintRun(protocol, cell, sim, add, label) {
       if (over) add('error', 'overcharge', `${label(idx)}: charges the cell to ${(over.peakSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: over.t0 });
       const under = !isCharge(s.type) && list.find((e) => e.minSoc < -0.02 && e.minSoc < e.socStart - 1e-9);
       if (under) add('error', 'overdischarge', `${label(idx)}: discharges the cell to ${(under.minSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: under.t0 });
+      // The current of a power step follows the voltage: highest where the voltage is lowest.
+      const maxC = isCharge(s.type) ? cell.maxChargeC : cell.maxDischargeC;
+      const peak = isPower(s.type) ? Math.max(...list.map((e) => e.peakRate)) : 0;
+      if (maxC > 0 && peak > maxC * 1.001) add('warn', 'rate-high', `${label(idx)}: the current reaches ${fmtRate(peak)} at this power, above the cell's max ${isCharge(s.type) ? 'charge' : 'discharge'} rate (${fmtRate(maxC)}).`, { stepIndex: idx });
       if (list.some((e) => e.inrush)) add('warn', 'inrush', `${label(idx)}: CV current hits the 10C placeholder limit — set a current limit.`, { stepIndex: idx });
     }
   }

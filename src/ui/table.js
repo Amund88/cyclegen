@@ -3,28 +3,30 @@
 // under the step they belong to; simulated runs/duration/end reason on the right.
 
 import { STEP_TYPES, loopLevels, indexOfId, usesCV, codeName } from '../core/protocol.js';
-import { fmtDuration, fmtRate, fmtAmps, escapeHtml as esc } from '../core/format.js';
+import { fmtDuration, fmtRate, fmtAmps, fmtWatts, escapeHtml as esc } from '../core/format.js';
 import { reasonText } from './describe.js';
 import { CHEMISTRIES } from '../core/cell.js';
 
-export const ADD_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CCCV_Chg', 'CCCV_DChg', 'CV_Chg', 'CV_DChg', 'Cycle', 'Pause'];
-export const EDIT_KEYS = ['rate', 'volt', 'stopRate', 'time', 'cap'];
+export const ADD_TYPES = ['Rest', 'CC_Chg', 'CC_DChg', 'CCCV_Chg', 'CCCV_DChg', 'CV_Chg', 'CV_DChg', 'CP_Chg', 'CP_DChg', 'Cycle', 'Pause'];
+export const EDIT_KEYS = ['rate', 'power', 'volt', 'stopRate', 'time', 'cap'];
 
 // Which columns a step type uses. rate: 'req' | 'limit'; volt: 'cutoff' | 'hold'.
 function fieldsOf(type) {
   if (type === 'Rest') return { time: true };
   if (type === 'Pause') return { time: 'pause' };
   if (type === 'CC_Chg' || type === 'CC_DChg') return { rate: 'req', volt: 'cutoff', time: true, cap: true };
+  if (type === 'CP_Chg' || type === 'CP_DChg') return { power: 'req', volt: 'cutoff', time: true, cap: true };
   if (type === 'CV_Chg' || type === 'CV_DChg') return { rate: 'limit', volt: 'hold', stopRate: true, time: true, cap: true };
   if (type === 'CCCV_Chg' || type === 'CCCV_DChg') return { rate: 'req', volt: 'hold', stopRate: true, time: true, cap: true };
   return {};
 }
 
-export function fieldText(step, key) {
+export function fieldText(step, key, capacityAh) {
   const v = step[key];
   switch (key) {
     case 'rate':
     case 'stopRate': return v > 0 ? fmtRate(v) : '';
+    case 'power': return v > 0 ? fmtWatts(v * capacityAh) : '';
     case 'volt': return Number.isFinite(v) ? v.toFixed(3) : '';
     case 'time': return v > 0 ? fmtDuration(v, { precise: true }) : '';
     case 'cap': return v > 0 ? `${+(v * 100).toFixed(2)}` : '';
@@ -51,7 +53,7 @@ function reasonsText(list) {
   if (!list.length) return dash;
   const counts = new Map();
   for (const e of list) counts.set(e.reason, (counts.get(e.reason) ?? 0) + 1);
-  const unsafe = (r) => r.startsWith('safety') || ['runaway', 'no-limit', 'invalid', 'stuck'].includes(r);
+  const unsafe = (r) => r.startsWith('safety') || ['runaway', 'no-limit', 'invalid', 'stuck', 'power'].includes(r);
   return [...counts].map(([r, n]) => `<span class="${unsafe(r) ? 'bad' : ''}">${esc(reasonText(r))}${counts.size > 1 ? ` ×${n}` : ''}</span>`).join(', ');
 }
 
@@ -103,20 +105,20 @@ export function renderTable(el, ctx) {
   const auxTag = (s) => (s.keep?.xml && ['Record/Aux', 'Limit/Aux', 'Protect/Aux'].some((p) => s.keep.xml[p]) ? ' <span class="bad">+Aux</span>' : '');
 
   const input = (step, key, { required = false, hint = '', cls = '' } = {}) => {
-    const val = fieldText(step, key);
+    const val = fieldText(step, key, cap);
     const ph = required ? 'required' : '—';
     return `<input class="ci ci-${key}${cls}${required && !val ? ' ci-req' : ''}" id="f-${step.id}-${key}" data-id="${step.id}" data-key="${key}" value="${esc(val)}" data-orig="${esc(val)}" placeholder="${ph}" autocomplete="off" spellcheck="false">${hint}`;
   };
 
   const valueCell = (step, i, key, use) => {
     if (!use) return dash;
-    const val = fieldText(step, key);
+    const val = fieldText(step, key, cap);
     let hint = '';
     if ((key === 'rate' || key === 'stopRate') && step[key] > 0) hint = `<span class="hint">${fmtAmps(step[key] * cap)}</span>`;
     if (key === 'volt') hint = `<span class="hint">${use === 'hold' ? 'hold' : 'cutoff'}</span>`;
     if (key === 'cap' && step.cap > 0) hint = '<span class="hint">%</span>';
     if (key === 'rate' && use === 'limit' && !(step.rate > 0)) hint = '<span class="hint">limit</span>';
-    const required = (key === 'rate' && use === 'req') || (key === 'volt' && use === 'hold');
+    const required = ((key === 'rate' || key === 'power') && use === 'req') || (key === 'volt' && use === 'hold');
     if (editable) return input(step, key, { required, hint });
     if (!val) return required ? '<span class="bad">not set</span>' : '<span class="none">none</span>';
     return `<span class="val">${esc(val)}</span>${hint}`;
@@ -194,7 +196,7 @@ export function renderTable(el, ctx) {
       const ccNoCut = f && (s.type === 'CC_Chg' || s.type === 'CC_DChg') && !Number.isFinite(s.volt);
       html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}">${lead}
         <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${startTag(s)}${sub(f ? `Step_Type=${f.code}${auxTag(s)}` : '')}</td>${labelCell(s)}
-        <td class="num">${valueCell(s, i, 'rate', use.rate)}${sub(raw(i, ['Curr']))}</td>
+        <td class="num">${use.power ? valueCell(s, i, 'power', use.power) : valueCell(s, i, 'rate', use.rate)}${sub(raw(i, ['Curr']))}</td>
         <td class="num">${valueCell(s, i, 'volt', use.volt)}${sub(ccNoCut ? '<span class="bad">Stop_Volt not set</span>' : raw(i, ['Volt', 'Stop_Volt']))}</td>
         <td class="num">${valueCell(s, i, 'stopRate', use.stopRate)}${sub(raw(i, ['Stop_Curr']))}</td>
         <td class="num">${valueCell(s, i, 'time', use.time)}${sub(raw(i, ['Time']))}</td>

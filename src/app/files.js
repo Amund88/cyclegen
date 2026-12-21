@@ -4,7 +4,7 @@ import { inferStart, cloneProtocol } from '../core/protocol.js';
 import { lint, cellMismatch } from '../core/lint.js';
 import { simulate } from '../core/simulate.js';
 import { readNdax } from '../neware/ndax.js';
-import { readNeware, fileToProtocol, exportFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, describeKeep, noExport, wantsBts8, BTS8_TRIAL } from '../neware/format.js';
 import {
   state, B, simCell, snapshotKey, simOptions,
 } from './state.js';
@@ -60,7 +60,8 @@ export function importToBuild(text, name) {
 export function exportBuild() {
   const p = B.protocol;
   if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
-  if (isBts8(p.fileMeta)) { toast(BTS8_NO_EXPORT, 'error'); return; }
+  const refused = noExport(p);
+  if (refused) { toast(refused, 'error'); return; }
   // The last background result may predate the latest edit: check what is being exported.
   const cell = simCell('build');
   const opts = simOptions('build');
@@ -68,6 +69,7 @@ export function exportBuild() {
   const issues = fresh ? B.issues : lint(p, cell, simulate(cloneProtocol(p), cell, opts));
   const errors = issues.filter((x) => x.severity === 'error').length;
   if (errors && !window.confirm(`This protocol has ${errors} error${errors > 1 ? 's' : ''}. Export anyway?`)) return;
+  if (wantsBts8(p) && !window.confirm(`${BTS8_TRIAL} Export?`)) return;
   const files = exportFiles(p, state.cell);
   files.forEach((f, k) => setTimeout(() => download(f.xml, f.name), k * 400));
   const labelNote = p.steps.some((x) => x.label) ? ' Step labels are not part of the Neware file.' : '';

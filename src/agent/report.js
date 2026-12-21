@@ -4,7 +4,7 @@
 
 import { simulate } from '../core/simulate.js';
 import { lint, cellMismatch, summarize, countBySeverity } from '../core/lint.js';
-import { cloneProtocol, STEP_TYPES, isCurrentStep, usesCV } from '../core/protocol.js';
+import { cloneProtocol, STEP_TYPES, isCurrentStep, isPower, usesCV } from '../core/protocol.js';
 import { fmtDuration, fmtRate, fmtAmps } from '../core/format.js';
 import { describeStep, reasonText } from '../ui/describe.js';
 import { describeKeep } from '../neware/format.js';
@@ -56,7 +56,7 @@ export function buildReport(protocol, cell, sim, issues) {
     execsBy.get(e.stepIndex).push(e);
   }
   const steps = protocol.steps.map((s, i) => {
-    const d = describeStep(s, protocol.steps);
+    const d = describeStep(s, protocol.steps, cell.capacityAh);
     const ex = execsBy.get(i) ?? [];
     const ended = {};
     for (const e of ex) ended[reasonText(e.reason)] = (ended[reasonText(e.reason)] ?? 0) + 1;
@@ -68,7 +68,7 @@ export function buildReport(protocol, cell, sim, issues) {
       typeLabel: STEP_TYPES[s.type]?.label ?? s.type,
       ...(s.label ? { label: s.label } : {}),
       does: [d.main, d.sub].filter(Boolean).join(' · '),
-      ...(isCurrentStep(s.type) ? { amps: currentText(s, cell.capacityAh) } : {}),
+      ...(isCurrentStep(s.type) && !isPower(s.type) ? { amps: currentText(s, cell.capacityAh) } : {}),
       runs: ex.length,
       ...(s.type === 'Cycle' && sim ? { loopReached: sim.loopHits[i] } : {}),
       ...(ex.length ? { firstRun: fmtDuration(ex[0].t1 - ex[0].t0), totalTime: fmtDuration(total) } : {}),

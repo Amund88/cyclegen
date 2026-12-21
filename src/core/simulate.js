@@ -12,7 +12,7 @@
 // real channel.
 
 import { ocvFor, startSoc } from './cell.js';
-import { indexOfId, isCharge, usesCV, loopSpans, loopCount } from './protocol.js';
+import { indexOfId, isCharge, isPower, usesCV, loopSpans, loopCount } from './protocol.js';
 
 export const SIM_LIMITS = {
   maxExecs: 200_000,
@@ -65,13 +65,14 @@ export function simulate(protocol, cell, options = {}) {
     const chg = isCharge(step.type);
     const sign = chg ? 1 : -1;
     const pause = step.type === 'Pause';
-    const mode = step.type === 'Rest' || pause ? 'rest' : usesCV(step.type) ? 'cv' : 'cc';
+    const mode = step.type === 'Rest' || pause ? 'rest' : usesCV(step.type) ? 'cv' : isPower(step.type) ? 'cp' : 'cc';
+    const power = mode === 'cp' && step.power > 0 ? step.power : 0; // W per Ah: V × C-rate
     const hasVolt = Number.isFinite(step.volt);
     const hasStop = step.stopRate > 0;
     // A pause without a duration still has to end: assume 2 h off the tester.
     const timeLim = step.time > 0 ? step.time : pause ? 2 * 3600 : Infinity;
     const capLim = step.cap > 0 ? step.cap : Infinity;
-    const rateLim = step.rate > 0 ? step.rate : mode === 'cv' ? CV_DEFAULT_LIMIT : 0;
+    const rateLim = step.rate > 0 ? step.rate : mode === 'cv' || mode === 'cp' ? CV_DEFAULT_LIMIT : 0;
     const safety = pause ? {} : safetyFor(step); // off the channel: no protection to trip
     const tau = Math.max(cell.tau, 1e-6); // tau <= 0 would make exp(-h/tau) NaN
 
@@ -86,7 +87,7 @@ export function simulate(protocol, cell, options = {}) {
       iters,    // { [loop step index]: iteration } for every loop this run sits in
       stepIndex: index, pass: passes[index], t0, t1: t0, reason: null,
       socStart: soc0, socEnd: soc0, vEnd: null, sampleStart, sampleEnd: sampleStart,
-      inrush: false, peakSoc: soc0, minSoc: soc0, safetyHit: null,
+      inrush: false, peakRate: 0, peakSoc: soc0, minSoc: soc0, safetyHit: null,
     };
 
     const finish = (reason) => {
@@ -101,8 +102,9 @@ export function simulate(protocol, cell, options = {}) {
 
     if (mode === 'rest' && timeLim === Infinity) return finish('no-limit');
     if (mode === 'cc' && !(rateLim > 0)) return finish('invalid');
+    if (mode === 'cp' && !(power > 0)) return finish('invalid');
     if (mode === 'cv' && !hasVolt) return finish('invalid');
-    if (mode === 'cc' && !hasVolt && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
+    if ((mode === 'cc' || mode === 'cp') && !hasVolt && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
     if (mode === 'cv' && !hasStop && timeLim === Infinity && capLim === Infinity) return finish('no-limit');
 
     // Over an interval of length h the current goes linearly from a (its value at the
@@ -120,6 +122,14 @@ export function simulate(protocol, cell, options = {}) {
       const o0 = ocv(s.soc);
       const solve = (k) => {
         const known = o0 + (k * a * h) / 7200 + s.vrc * e + cell.r1 * a * (q - e);
+        if (mode === 'cp') {
+          // CP: (known + g·x)·x = ±power, the root that goes to ±power/known without resistance.
+          // No root: more than the cell can give; take the current of its highest power.
+          const g = Math.max(cell.r0 + (k * h) / 7200 + cell.r1 * (1 - q), 1e-9);
+          const d = known * known + 4 * g * sign * power;
+          const x = d >= 0 ? (2 * sign * power) / (known + Math.sqrt(d)) : -known / (2 * g);
+          return chg ? (x > 0 ? Math.min(x, rateLim) : rateLim) : Math.max(Math.min(x, 0), -rateLim);
+        }
         const x = (step.volt - known) / (cell.r0 + (k * h) / 7200 + cell.r1 * (1 - q));
         return chg ? Math.min(Math.max(x, 0), rateLim) : Math.max(Math.min(x, 0), -rateLim);
       };
@@ -154,8 +164,10 @@ export function simulate(protocol, cell, options = {}) {
         if (fn(st, v, i) >= 0) { exec.safetyHit = { kind, t: st.t }; return; }
       }
     };
-    if (mode === 'cc' && hasVolt) conds.push(['voltage', (s, v) => (chg ? v - step.volt : step.volt - v)]);
+    if ((mode === 'cc' || mode === 'cp') && hasVolt) conds.push(['voltage', (s, v) => (chg ? v - step.volt : step.volt - v)]);
     if (mode === 'cv' && hasStop) conds.push(['current', (s, v, i) => step.stopRate - Math.abs(i)]);
+    // after the cutoff: a cell that collapses under the load usually meets its cutoff first
+    if (mode === 'cp') conds.push(['power', (s, v, i) => 0.99 * power - Math.abs(i * v)]);
     if (capLim < Infinity) conds.push(['capacity', (s) => Math.abs(s.soc - soc0) - capLim]);
     conds.push(['runaway', (s) => Math.max(s.soc - (1 + RUNAWAY_SOC), -RUNAWAY_SOC - s.soc)]);
 
@@ -170,7 +182,8 @@ export function simulate(protocol, cell, options = {}) {
     push(st.t, ev.v, i, st.soc);
     if (!Number.isFinite(i) || !Number.isFinite(ev.v)) return finish('invalid');
     noteSafety(ev.v, i);
-    if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
+    if (mode === 'cv' && Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
+    exec.peakRate = Math.abs(i);
     const startHit = ev.g.findIndex((g) => g >= 0);
     if (startHit >= 0) return finish(conds[startHit][0]);
 
@@ -258,7 +271,8 @@ export function simulate(protocol, cell, options = {}) {
           if (speed > 0) dt = Math.min(dt, Math.max(0.5, (0.5 * Math.abs(step.volt - ev.v)) / speed));
         }
       }
-      if (Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
+      if (mode === 'cv' && Math.abs(i) >= CV_DEFAULT_LIMIT - 1e-9 && !(step.rate > 0)) exec.inrush = true;
+      exec.peakRate = Math.max(exec.peakRate, Math.abs(i));
       exec.peakSoc = Math.max(exec.peakSoc, st.soc);
       exec.minSoc = Math.min(exec.minSoc, st.soc);
       push(st.t, ev.v, i, st.soc);
@@ -271,7 +285,7 @@ export function simulate(protocol, cell, options = {}) {
     }
   }
 
-  const fatal = new Set(['no-limit', 'invalid', 'safety-upper', 'safety-lower', 'safety-current', 'runaway', 'stuck', 'budget']);
+  const fatal = new Set(['no-limit', 'invalid', 'power', 'safety-upper', 'safety-lower', 'safety-current', 'runaway', 'stuck', 'budget']);
   const counters = new Map();
   const spans = loopSpans(steps).filter((l) => l.valid);
   // A file can name its first step (Head_Info Start_Step); a dangling one starts at step 1, as the writer does.

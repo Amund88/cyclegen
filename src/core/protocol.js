@@ -11,6 +11,10 @@ export const STEP_TYPES = {
   CV_DChg:   { label: 'CV discharge', short: 'CV−',    kind: 'dchg', code: 19 },
   CCCV_Chg:  { label: 'CC-CV charge', short: 'CCCV+',  kind: 'chg',  code: 7 },
   CCCV_DChg: { label: 'CC-CV discharge', short: 'CCCV−', kind: 'dchg', code: 20 },
+  // code null: a file's own power steps (Neware types 8/9) stay Unknown and none is written,
+  // because the unit of the file's Pow field is not known (see README).
+  CP_Chg:    { label: 'CP charge',    short: 'CP+',    kind: 'chg',  code: null },
+  CP_DChg:   { label: 'CP discharge', short: 'CP−',    kind: 'dchg', code: null },
   Cycle:     { label: 'Repeat',       short: 'Repeat', kind: 'loop', code: 5 },
   // Off the tester (e.g. degassing). Not a Neware step: the export splits into
   // separate files here. Its time is only the assumed duration for the timeline.
@@ -36,6 +40,7 @@ export const CODE_TO_TYPE = Object.fromEntries(
 // role: 'rate' (C), 'volt' (V), 'time' (s), 'cap' (fraction of nominal), 'count', 'target'
 const F = {
   rate: { key: 'rate', label: 'Current', role: 'rate' },
+  power: { key: 'power', label: 'Power', role: 'power' }, // W per Ah of nominal capacity, so it scales with the cell like C-rates
   rateLimit: { key: 'rate', label: 'Current limit', role: 'rate' },
   voltCut: { key: 'volt', label: 'Cutoff voltage', role: 'volt' },
   voltHold: { key: 'volt', label: 'Hold voltage', role: 'volt' },
@@ -54,6 +59,8 @@ export const STEP_FIELDS = {
   CV_DChg: [F.voltHold, F.stopRate, F.rateLimit, F.time, F.cap],
   CCCV_Chg: [F.rate, F.voltHold, F.stopRate, F.time, F.cap],
   CCCV_DChg: [F.rate, F.voltHold, F.stopRate, F.time, F.cap],
+  CP_Chg: [F.power, F.voltCut, F.time, F.cap],
+  CP_DChg: [F.power, F.voltCut, F.time, F.cap],
   Cycle: [F.target, F.count],
   Pause: [F.time],
   End: [],
@@ -70,6 +77,7 @@ export const loopCount = (step) => {
   const n = Math.floor(Number(step?.count));
   return Number.isFinite(n) && n >= 1 ? n : null;
 };
+export const isPower = (type) => type === 'CP_Chg' || type === 'CP_DChg';
 export const usesCV = (type) => type.startsWith('CV_') || type.startsWith('CCCV_');
 
 let counter = 0;
@@ -92,6 +100,9 @@ export function defaultStep(type, cell) {
     case 'CV_DChg': return makeStep(type, { volt: cell.vMin, stopRate: 0.05 });
     case 'CCCV_Chg': return makeStep(type, { rate: 0.5, volt: cell.vMax, stopRate: 0.05 });
     case 'CCCV_DChg': return makeStep(type, { rate: 0.5, volt: cell.vMin, stopRate: 0.05 });
+    // C/2 at the middle of the voltage window
+    case 'CP_Chg': return makeStep(type, { power: +((cell.vMax + cell.vMin) / 4).toFixed(2), volt: cell.vMax });
+    case 'CP_DChg': return makeStep(type, { power: +((cell.vMax + cell.vMin) / 4).toFixed(2), volt: cell.vMin });
     case 'Cycle': return makeStep(type, { target: null, count: 10 });
     case 'Pause': return makeStep(type, { time: 2 * 3600, label: 'Degassing' });
     default: return makeStep(type);
@@ -164,7 +175,7 @@ const relativeValues = (p) => {
   const out = [];
   const at = (obj, key) => { if (obj && Number.isFinite(obj[key]) && obj[key] !== 0) out.push([obj, key]); };
   for (const s of p.steps ?? []) {
-    at(s, 'rate'); at(s, 'stopRate'); at(s, 'cap');
+    at(s, 'rate'); at(s, 'power'); at(s, 'stopRate'); at(s, 'cap');
     at(s.safety, 'cUpper'); at(s.record, 'curr');
   }
   at(p.safety, 'cUpper');

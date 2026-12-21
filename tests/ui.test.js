@@ -205,5 +205,18 @@ describe('app', () => {
     expect(t.className).toMatch(/error/);
     expect(t.textContent).toMatch(/may not be the cell this file was written for/);
   });
-});
 
+  it('edits a constant-power step in watts and refuses to export it', async () => {
+    const { B } = app.state;
+    app.edits.replaceProtocol({ ...B.protocol, steps: [{ id: 'cp1', type: 'CP_DChg', power: 2, volt: 2.5 }] });
+    await tick();
+    const input = document.querySelector('#f-cp1-power');
+    expect(input.value).toBe(`${+(2 * app.state.state.cell.capacityAh).toPrecision(4)} W`);
+    input.value = '6 W';
+    app.edits.commitInput(input);
+    await tick();
+    expect(B.protocol.steps[0].power).toBeCloseTo(6 / app.state.state.cell.capacityAh);
+    document.querySelector('#btn-export').click();
+    expect(document.querySelector('#toast').textContent).toMatch(/not exported/);
+  });
+});

@@ -52,6 +52,11 @@ export function fmtRate(c) {
   return `${a < 0.01 ? +a.toPrecision(3) : +a.toFixed(3)}C`;
 }
 
+export function fmtWatts(w) {
+  if (!Number.isFinite(w)) return '—';
+  return w >= 1 ? `${+w.toPrecision(4)} W` : `${+(w * 1000).toPrecision(4)} mW`;
+}
+
 export function fmtAmps(a) {
   if (a == null || !Number.isFinite(a)) return '—';
   const m = Math.abs(+a.toPrecision(6)); // 0.999999999 A (C/3 of 3 Ah after a round trip) is 1 A

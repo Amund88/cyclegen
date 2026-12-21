@@ -4,7 +4,7 @@ import {
   defaultStep, makeStep, indexOfId, duplicateSteps, STEP_FIELDS, keepAmps, hasRelativeValues,
 } from '../core/protocol.js';
 import { parseDuration, toNum } from '../core/format.js';
-import { parseRate } from '../ui/describe.js';
+import { parseRate, parsePower } from '../ui/describe.js';
 import {
   state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds, cellOf,
 } from './state.js';
@@ -47,8 +47,9 @@ function changed() {
 // With `cell`, the Build cell changes in the same undo step (Edit in Build takes the file's cell).
 export function replaceProtocol(p, { cell } = {}) {
   commit((cur) => {
+    const { exportFormat } = cur; // the tester stays the same from one protocol to the next
     for (const k of Object.keys(cur)) delete cur[k];
-    Object.assign(cur, p);
+    Object.assign(cur, exportFormat ? { exportFormat, ...p } : p);
     if (cell) state.cell = { ...cell };
   });
   selectIds([]);
@@ -178,6 +179,10 @@ function parseField(key, text) {
   if (key === 'rate' || key === 'stopRate') {
     const v = parseRate(t, state.cell.capacityAh);
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Current: use 0.5, C/3, 1.5A or 150mA.' };
+  }
+  if (key === 'power') {
+    const v = parsePower(t, state.cell.capacityAh);
+    return v > 0 ? { ok: true, value: v } : { ok: false, msg: 'Power: use 10, 10W or 500mW.' };
   }
   if (key === 'volt') {
     const v = toNum(t.replace(/\s*v$/i, ''));

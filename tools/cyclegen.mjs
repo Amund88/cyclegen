@@ -8,7 +8,8 @@
 // Commands (input is a protocol spec .json, or a Neware step file .xml):
 //   check   <in>              simulate + check; text report (--json for JSON)
 //   plot    <in> [-o f.html]  self-contained HTML report with the V/I plot (--svg: plot only)
-//   export  <spec.json> [-o dir] [--force]   write the Neware .xml file(s); refuses on errors
+//   export  <spec.json> [-o dir] [--force] [--bts8]   write the Neware .xml file(s); refuses on errors.
+//                              BTS 7 format, or BTS 8 on trial with --bts8
 //   inspect <file.xml> --capacity <Ah> [--chemistry X] [-o spec.json]
 //                              read a step file: report + a spec that exports it back unchanged
 //   compare <data.ndax> [plan.json|plan.xml]   did the tester do what its step file says, and is
@@ -29,7 +30,7 @@ import path from 'node:path';
 import { specToProtocol, protocolToSpec, SpecError } from '../src/agent/spec.js';
 import { analyze, reportText } from '../src/agent/report.js';
 import { plotSvg, reportHtml } from '../src/agent/plot.js';
-import { readNeware, fileToProtocol, exportFiles, protocolAsFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../src/neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, protocolAsFiles, describeKeep, isBts8, noExport, wantsBts8, BTS8_NO_EXPORT, BTS8_TRIAL } from '../src/neware/format.js';
 import { readNdax } from '../src/neware/ndax.js';
 import { compareRuns, comparePlans, compareToPlans } from '../src/core/compare.js';
 import { compareText } from '../src/ui/compare.js';
@@ -154,7 +155,9 @@ const commands = {
 
   export() {
     const l = load(pos[0]);
-    if (isBts8(l.protocol.fileMeta)) fail(BTS8_NO_EXPORT, 3); // --force doesn't change this
+    if (flags.bts8) l.protocol.exportFormat = 'bts8';
+    const refused = noExport(l.protocol);
+    if (refused) fail(refused, 3); // --force doesn't change this
     const a = run(l);
     const errors = a.report.counts.error;
     if (errors && !flags.force) {
@@ -168,6 +171,7 @@ const commands = {
     const p = l.protocol;
     const notes = [];
     notes.push(`Currents are written in A for a ${l.cell.capacityAh} Ah cell.`);
+    if (wantsBts8(l.protocol)) notes.push(BTS8_TRIAL);
     if (files.length > 1) notes.push(`${files.length} files: run them in order on the same channel.`);
     const stops = p.exportMode === 'split' ? [] : p.steps.map((x, i) => (x.type === 'Pause' && i < p.steps.length - 1 ? i + 1 : 0)).filter(Boolean);
     if (stops.length) notes.push(`The test stops at step${stops.length > 1 ? 's' : ''} ${stops.join(', ')} (End step for the off-tester pause); restart it from the step after.`);
@@ -219,7 +223,10 @@ const commands = {
       if (!fs.existsSync(plan)) fail(`No such file: ${plan}`);
       if (path.extname(plan).toLowerCase() === '.xml') {
         try { planDiff = comparePlans(readNeware(decode(fs.readFileSync(plan))), file); } catch (err) { fail(`Not a readable Neware step file: ${err.message}`); }
-      } else { const l = load(plan); planDiff = compareToPlans(protocolAsFiles(l.protocol, l.cell), file); }
+      } else {
+        const l = load(plan);
+        try { planDiff = compareToPlans(protocolAsFiles(l.protocol, l.cell), file); } catch (err) { fail(`The plan can't be compared: ${err.message}`); }
+      }
     }
     const c = compareRuns(file, runs, sim);
     const differs = [...c.findings, ...(planDiff ?? [])].some((x) => x.severity !== 'info');
@@ -254,6 +261,18 @@ const commands = {
     out(src.split('\n').slice(1).filter((x) => x.startsWith('//')).map((x) => x.replace(/^\/\/ ?/, '')).join('\n'));
   },
 };
+
+// --set key=value … against a builder's defaults.
+function optionsFrom(defaults, what) {
+  const opts = {};
+  for (const kv of multi.set) {
+    const [k, v] = String(kv).split('=');
+    if (!(k in defaults)) fail(`Unknown ${what} option "${k}". Options: ${Object.entries(defaults).map(([n, d]) => `${n}=${typeof d === 'number' ? +d.toPrecision(4) : d}`).join(', ')}`);
+    opts[k] = v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : Number(v);
+    if (typeof opts[k] === 'number' && !Number.isFinite(opts[k])) fail(`${what} option ${k}: "${v}" is not a number.`);
+  }
+  return opts;
+}
 
 function emitSpec(p, cell) {
   const text = specJson(p, cell);

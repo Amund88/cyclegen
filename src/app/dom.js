@@ -124,6 +124,7 @@ export function buildLayout(root) {
       <button class="btn" id="btn-saveas-lib" hidden title="Save under a new name; the protocol it came from stays as it is">Save as…</button>
       <button class="btn" id="btn-import">Import XML</button>
       <select id="export-mode" aria-label="Export with pauses" hidden><option value="single">One file</option><option value="split">Split at pauses</option></select>
+      <select id="export-format" aria-label="File format"><option value="bts7">BTS 7 file</option><option value="bts8">BTS 8 file (trial)</option></select>
       <button class="btn primary" id="btn-export">Export XML</button>
     </div>
     <div class="actions" id="actions-inspect" hidden>
