@@ -29,6 +29,7 @@ beforeAll(async () => {
     state: await import('../src/app/state.js'),
     sim: await import('../src/app/simulation.js'),
     edits: await import('../src/app/edits.js'),
+    render: await import('../src/app/render.js'),
   };
   await tick();
 });
@@ -68,6 +69,19 @@ describe('app', () => {
     el.querySelector('#btn-plan').click();
     await tick();
     expect(el.textContent).toMatch(/looks like a different protocol/);
+    // the verdict follows edits in Build
+    const { B } = app.state;
+    const kept = B.protocol;
+    B.protocol = JSON.parse(JSON.stringify(app.state.I.protocol));
+    B.version += 1;
+    app.render.render();
+    expect(el.textContent).toMatch(/match the plan/);
+    B.protocol.steps[1].rate *= 2;
+    B.version += 1;
+    app.render.render();
+    expect(el.textContent).not.toMatch(/match the plan/);
+    B.protocol = kept;
+    B.version += 1;
     app.sim.openFileText(file(), 'f.xml');
     await tick();
     expect(el.hidden).toBe(true);

@@ -503,7 +503,8 @@ export function readNeware(xmlText) {
     // Any step whose own limits are set but not the same set as the file-level ones.
     if (Object.keys(own).some((k) => own[k] != null || off[k]) && Object.keys(own).some((k) => wholeProtect[k] != null && own[k] !== wholeProtect[k])) differs.push(idx + 1);
     // BTS 8 current limits are signed: Upper for charge, a negative Lower for discharge.
-    // The model has one magnitude per step, so a discharge step gets the discharge one.
+    // The model has one magnitude per step, so a discharge step gets the discharge one. With
+    // only an Upper it is applied to discharge too, as for BTS 7 (not known for BTS 8).
     const signedLower = bts8 && protect.aLower < 0;
     if (signedLower && STEP_TYPES[type].kind === 'dchg') protect.aUpper = -protect.aLower;
     const ownRecord = recordOf(n.Record?.Main, selected);
@@ -608,9 +609,11 @@ export function readNeware(xmlText) {
   return { meta, steps, warnings };
 }
 
-// A protocol as readNeware would see its exported file, for comparing plans. Works for a
+// A protocol as readNeware would see its export, for comparing plans. Works for a
 // protocol opened from BTS 8 too: nothing is written to disk.
-export const protocolAsFile = (protocol, cell) => readNeware(writeNeware({ ...protocol, fileMeta: undefined }, cell));
+// One entry per exported file (split at pauses): { name, file }.
+export const protocolAsFiles = (protocol, cell) => exportFiles({ ...protocol, fileMeta: undefined }, cell)
+  .map((f) => ({ name: f.name, file: readNeware(f.xml) }));
 
 const sameSafety = (a, b) => a.vUpper === b.vUpper && a.vLower === b.vLower && a.aUpper === b.aUpper;
 const sameRecord = (a = {}, b = {}) => a.time === b.time && a.volt === b.volt && a.curr === b.curr;

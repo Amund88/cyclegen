@@ -15,11 +15,14 @@ const cells = (r) => ({
 });
 const SAME_PLAN = 'The steps in the tester\'s file match the plan (recording and remarks not compared).';
 
-export function compareHtml(c, planDiff) {
+// No differences is worth saying.
+const withVerdict = (d) => (d.some((x) => x.severity === 'error') ? d : [{ severity: 'info', message: SAME_PLAN }, ...d]);
+
+export function compareHtml(c, planDiff, planName = '') {
   const notes = (list) => list.map((x) => `<div class="gnote note-${x.severity}">${glyph(x.severity)}<span>${esc(x.message)}</span></div>`).join('');
   const sim = c.rows.some((r) => r.simulated != null);
   return `<div class="phead"><b>Measured data</b><span>${esc(c.summary)}</span><span class="grow"></span><button class="link" id="btn-plan" title="Is the step file in this data the protocol now open in Build?">Compare with the Build protocol</button></div>
-  ${planDiff ? `<div class="gnotes">${planDiff.length ? notes(planDiff) : `<div class="gnote note-info">${glyph('info')}<span>${esc(SAME_PLAN)}</span></div>`}</div>` : ''}
+  ${planDiff ? `<div class="gnotes"><div class="muted">Plan: ${esc(planName)} (in Build)</div>${notes(withVerdict(planDiff))}</div>` : ''}
   <div class="gnotes">${notes(c.findings)}</div>
   <div class="scroll"><table><thead><tr><th>#</th><th class="l">Step</th><th>Runs</th><th>Set current</th><th>Measured</th><th>First run</th>${sim ? '<th title="From the simple cell model with the cell row above">Simulated</th>' : ''}<th>Capacity, first</th><th>last</th><th class="l">Ended by</th></tr></thead><tbody>
   ${c.rows.map((r) => { const x = cells(r); return `<tr><td>${r.step}</td><td class="l">${esc(r.type)}</td><td>${x.runs}</td><td>${x.set}</td><td>${x.got}</td><td>${dur(r.duration)}</td>${sim ? `<td>${dur(r.simulated)}</td>` : ''}<td>${x.cap}</td><td>${x.last}</td><td class="l">${esc(endedText(r))}</td></tr>`; }).join('')}
@@ -28,7 +31,7 @@ export function compareHtml(c, planDiff) {
 
 export function compareText(c, planDiff) {
   const L = [`Measured data: ${c.summary}`];
-  if (planDiff) L.push(...(planDiff.length ? planDiff.map((x) => `  [${x.severity}] ${x.message}`) : [`  ${SAME_PLAN}`]));
+  if (planDiff) L.push(...withVerdict(planDiff).map((x) => `  [${x.severity}] ${x.message}`));
   for (const x of c.findings) L.push(`  [${x.severity}] ${x.message}`);
   L.push('Steps:');
   for (const r of c.rows) {

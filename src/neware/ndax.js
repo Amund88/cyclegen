@@ -9,7 +9,7 @@
 // Each file is a 4096-byte header followed by 4096-byte pages with fixed-size rows from byte 132.
 // Files are untrusted: sizes are bounded and every offset is checked against the buffer.
 
-const MAX_BYTES = 1024 * 1024 * 1024; // unpacked, all needed parts together
+const MAX_BYTES = 512 * 1024 * 1024; // unpacked, all needed parts together
 const PAGE = 4096;
 const FIRST = 132;
 
@@ -98,77 +98,110 @@ function eachRow({ dv, length }, rowSize, tail, row) {
   }
 }
 
+const rowCount = ({ length }, rowSize, tail) => Math.max(0, Math.ceil((length - PAGE) / PAGE)) * Math.floor((PAGE - FIRST - tail) / rowSize);
+
 function readTables(data, runInfo, step) {
   const d = ndc(data, 'data.ndc', 1);
   const r = ndc(runInfo, 'data_runInfo.ndc', 18);
   const s = ndc(step, 'data_step.ndc', 7);
-  const volt = [];
-  const amp = [];
-  const [kv, ka] = d.version === 11 ? [1e-4, 1e-3] : [1, 1];
-  eachRow(d, 8, 4, (dv, at) => {
-    const v = dv.getFloat32(at, true);
-    if (v !== 0) { volt.push(v * kv); amp.push(dv.getFloat32(at + 4, true) * ka); }
-  });
+
+  // Timing rows, as columns: a long test has millions.
+  const [size, tail] = r.version === 11 ? [47, 63] : [55, 59];
   const kq = r.version === 11 ? 1 / 3.6e6 : 1; // to Ah
-  const info = [];
-  eachRow(r, r.version === 11 ? 47 : 55, r.version === 11 ? 63 : 59, (dv, at) => {
+  const max = rowCount(r, size, tail);
+  const info = { n: 0, index: new Int32Array(max), run: new Int32Array(max), time: new Float64Array(max), cap: new Float32Array(max) };
+  let lastIndex = 0;
+  eachRow(r, size, tail, (dv, at) => {
     const index = dv.getInt32(at + 41, true);
     if (index <= 0) return;
-    info.push({
-      index,
-      run: dv.getInt32(at + 37, true),
-      time: dv.getInt32(at, true) / 1000,
-      cap: Math.max(dv.getFloat32(at + 5, true), dv.getFloat32(at + 9, true)) * kq,
-      stamp: dv.getInt32(at + 33, true),
-    });
+    const k = info.n;
+    info.index[k] = index;
+    info.run[k] = dv.getInt32(at + 37, true);
+    info.time[k] = dv.getUint32(at, true) / 1000;
+    info.cap[k] = Math.max(dv.getFloat32(at + 5, true), dv.getFloat32(at + 9, true)) * kq;
+    lastIndex = Math.max(lastIndex, index);
+    info.n += 1;
   });
+
+  const slots = rowCount(d, 8, 4);
+  const volt = new Float32Array(slots);
+  const amp = new Float32Array(slots);
+  const [kv, ka] = d.version === 11 ? [1e-4, 1e-3] : [1, 1];
+  let n = 0;
+  let records = 0;
+  eachRow(d, 8, 4, (dv, at) => {
+    const v = dv.getFloat32(at, true);
+    volt[n] = v * kv;
+    amp[n] = dv.getFloat32(at + 4, true) * ka;
+    n += 1;
+    if (v !== 0) records = n; // empty slots only follow the last record; a 0 V record before it is real
+  });
+  records = Math.min(n, Math.max(records, lastIndex));
+
   const steps = [];
   eachRow(s, 37, 5, (dv, at) => {
     const stepNo = dv.getInt32(at + 4, true);
     if (stepNo !== 0) steps.push({ step: stepNo, code: dv.getUint8(at + 24) });
   });
-  return { volt, amp, info, steps };
+  return { volt, amp, records, info, steps };
 }
 
+const median = (list) => (list.length ? Float32Array.from(list).sort()[list.length >> 1] : null);
+
 // One summary per step run, in the order they ran (SI units; current signed, + is charge).
-function summarizeRuns({ volt, amp, info, steps }) {
-  info.sort((a, b) => a.index - b.index);
-  const groups = [];
-  for (const x of info) {
-    const g = groups[groups.length - 1];
-    if (g && g.run === x.run) g.rows.push(x); else groups.push({ run: x.run, rows: [x] });
-  }
-  return groups.map((g, k) => {
-    const first = g.rows[0].index;
-    const last = k + 1 < groups.length ? groups[k + 1].rows[0].index - 1 : volt.length;
-    const lastRow = g.rows[g.rows.length - 1];
-    let vMin = Infinity; let vMax = -Infinity; let iAbsMax = 0;
-    const amps = [];
-    for (let j = first - 1; j < Math.min(last, volt.length); j += 1) {
-      vMin = Math.min(vMin, volt[j]); vMax = Math.max(vMax, volt[j]); iAbsMax = Math.max(iAbsMax, Math.abs(amp[j]));
-      amps.push(amp[j]);
+// The run number in the timing table is the row in the step table (checked on real data), so a
+// run without any timing rows keeps its place and is only marked as having no data.
+function summarizeRuns({ volt, amp, records, info, steps }) {
+  const spans = new Map(); // run number -> its first and last timing row
+  for (let k = 0; k < info.n; k += 1) {
+    const g = spans.get(info.run[k]);
+    if (!g) spans.set(info.run[k], { first: k, last: k });
+    else {
+      if (info.index[k] < info.index[g.first]) g.first = k;
+      if (info.index[k] > info.index[g.last]) g.last = k;
     }
-    const n = amps.length;
-    const iEnd = n ? amps[n - 1] : null;
-    amps.sort((a, b) => a - b);
-    return {
-      step: steps[k]?.step ?? null,
-      code: steps[k]?.code ?? null,
+  }
+  let lastRun = 0;
+  for (const run of spans.keys()) lastRun = Math.max(lastRun, run);
+  const count = Math.max(steps.length, lastRun);
+  if (count > steps.length + 1000) throw new Error('The measured data in this .ndax file is damaged (step numbers out of range).');
+  const out = [];
+  for (let run = 1; run <= count; run += 1) {
+    const head = { step: steps[run - 1]?.step ?? null, code: steps[run - 1]?.code ?? null };
+    const g = spans.get(run);
+    if (!g) { out.push({ ...head, points: 0, duration: null, timed: false, capAh: null, vEnd: null, vMin: null, vMax: null, iMedian: null, iBefore: null, iAbsMax: null, iEnd: null }); continue; }
+    const from = info.index[g.first] - 1;
+    // Records after the last timed one belong to this run only if no other run follows.
+    const timedTo = info.index[g.last];
+    const to = Math.min(records, run === lastRun ? records : timedTo);
+    const next = spans.get(run + 1);
+    let vMin = Infinity; let vMax = -Infinity; let iAbsMax = 0;
+    for (let j = from; j < to; j += 1) {
+      vMin = Math.min(vMin, volt[j]); vMax = Math.max(vMax, volt[j]); iAbsMax = Math.max(iAbsMax, Math.abs(amp[j]));
+    }
+    const n = Math.max(0, to - from);
+    const iMedian = n ? median(amp.subarray(from, to)) : null;
+    // The current while the voltage was still clearly away from where it ended up: the
+    // constant-current part of a CC-CV step.
+    const before = [];
+    for (let j = from; j < to; j += 1) if (iMedian > 0 ? volt[j] < vMax - 0.02 : volt[j] > vMin + 0.02) before.push(amp[j]);
+    out.push({
+      ...head,
       points: n,
-      duration: lastRow.time,
-      // records after the last timed one: the time and capacity are then a little too low
-      timed: lastRow.index >= last,
-      capAh: lastRow.cap,
-      vStart: n ? volt[first - 1] : null,
-      vEnd: n ? volt[Math.min(last, volt.length) - 1] : null,
+      duration: info.time[g.last],
+      // false: the end of the run has no timing, so its duration, capacity and end are not known
+      timed: run === lastRun ? timedTo >= records : !!next && info.index[next.first] === timedTo + 1,
+      capAh: info.cap[g.last],
+      vEnd: n ? volt[to - 1] : null,
       vMin: n ? vMin : null,
       vMax: n ? vMax : null,
-      iMedian: n ? amps[n >> 1] : null,
+      iMedian,
+      iBefore: before.length > 2 ? median(before) : null,
       iAbsMax: n ? iAbsMax : null,
-      iEnd,
-      startedAt: lastRow.stamp > 0 ? lastRow.stamp - lastRow.time : null,
-    };
-  });
+      iEnd: n ? amp[to - 1] : null,
+    });
+  }
+  return out;
 }
 
 const decodeXml = (b) => { try { return new TextDecoder('gb18030').decode(b); } catch { return new TextDecoder().decode(b); } };
@@ -184,5 +217,5 @@ export async function readNdax(buffer) {
   if (need.reduce((a, n) => a + entries.get(n).size, 0) > MAX_BYTES) throw new Error('This .ndax file is too large to open here.');
   const [xml, data, runInfo, step] = await Promise.all(need.map((n) => unpack(bytes, entries.get(n))));
   const t = readTables(data, runInfo, step);
-  return { stepXml: decodeXml(xml), runs: summarizeRuns(t), records: t.volt.length };
+  return { stepXml: decodeXml(xml), runs: summarizeRuns(t), records: t.records };
 }

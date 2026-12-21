@@ -29,9 +29,9 @@ import path from 'node:path';
 import { specToProtocol, protocolToSpec, SpecError } from '../src/agent/spec.js';
 import { analyze, reportText } from '../src/agent/report.js';
 import { plotSvg, reportHtml } from '../src/agent/plot.js';
-import { readNeware, fileToProtocol, exportFiles, protocolAsFile, describeKeep, isBts8, BTS8_NO_EXPORT } from '../src/neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, protocolAsFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../src/neware/format.js';
 import { readNdax } from '../src/neware/ndax.js';
-import { compareRuns, comparePlans } from '../src/core/compare.js';
+import { compareRuns, comparePlans, compareToPlans } from '../src/core/compare.js';
 import { compareText } from '../src/ui/compare.js';
 import { inferStart } from '../src/core/protocol.js';
 import { defaultCell, CHEMISTRIES } from '../src/core/cell.js';
@@ -219,7 +219,7 @@ const commands = {
       if (!fs.existsSync(plan)) fail(`No such file: ${plan}`);
       if (path.extname(plan).toLowerCase() === '.xml') {
         try { planDiff = comparePlans(readNeware(decode(fs.readFileSync(plan))), file); } catch (err) { fail(`Not a readable Neware step file: ${err.message}`); }
-      } else { const l = load(plan); planDiff = comparePlans(protocolAsFile(l.protocol, l.cell), file); }
+      } else { const l = load(plan); planDiff = compareToPlans(protocolAsFiles(l.protocol, l.cell), file); }
     }
     const c = compareRuns(file, runs, sim);
     const differs = [...c.findings, ...(planDiff ?? [])].some((x) => x.severity !== 'info');

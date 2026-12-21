@@ -6,8 +6,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { deflateRawSync } from 'node:zlib';
 import { readNdax } from '../src/neware/ndax.js';
-import { readNeware, protocolAsFile, fileToProtocol } from '../src/neware/format.js';
-import { compareRuns, comparePlans } from '../src/core/compare.js';
+import { readNeware, protocolAsFiles, exportFiles, fileToProtocol } from '../src/neware/format.js';
+import { compareRuns, comparePlans, compareToPlans } from '../src/core/compare.js';
 import { emptyProtocol, makeStep } from '../src/core/protocol.js';
 import { defaultCell } from '../src/core/cell.js';
 
@@ -32,7 +32,8 @@ function table(type, version, rowSize, tail, rows) {
   rows.forEach((w, k) => w(b, 4096 * (1 + Math.floor(k / per)) + 132 + (k % per) * rowSize));
   return b;
 }
-function tables(runs, version = 14) {
+// untimed(k, j): leave out the timing row of record j of run k
+function tables(runs, version = 14, untimed = () => false) {
   const v11 = version === 11;
   const N = 5;
   const data = []; const info = [];
@@ -40,7 +41,7 @@ function tables(runs, version = 14) {
     for (let j = 0; j < N; j += 1) {
       const f = j / (N - 1);
       data.push((b, at) => { b.writeFloatLE((r.v0 + (r.v1 - r.v0) * f) * (v11 ? 1e4 : 1), at); b.writeFloatLE(v11 ? r.mA : r.mA / 1000, at + 4); });
-      info.push((b, at) => {
+      if (!untimed(k, j)) info.push((b, at) => {
         b.writeInt32LE(Math.round(r.t * f * 1000), at);
         b.writeFloatLE(r.cap * f * (v11 ? 3.6e6 : 1), at + (r.mA < 0 ? 9 : 5));
         b.writeInt32LE(1700000000, at + 33); b.writeInt32LE(k + 1, at + 37); b.writeInt32LE(k * N + j + 1, at + 41);
@@ -69,8 +70,8 @@ function zip(files, { zip64 = false } = {}) {
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
   return Buffer.concat([...parts, cd, end]);
 }
-export const ndax = (runs, opt = {}) => zip({ 'Step.xml': XML, ...tables(runs, opt.version) }, opt);
-const compare = async (runs) => { const d = await readNdax(ndax(runs)); return compareRuns(readNeware(d.stepXml), d.runs); };
+export const ndax = (runs, opt = {}) => zip({ 'Step.xml': XML, ...tables(runs, opt.version, opt.untimed) }, opt);
+const compare = async (runs, opt) => { const d = await readNdax(ndax(runs, opt)); return compareRuns(readNeware(d.stepXml), d.runs); };
 const codes = (c) => c.findings.map((x) => x.code);
 
 describe('ndax reader', () => {
@@ -129,25 +130,96 @@ describe('measured data vs. step file', () => {
   });
 });
 
+describe('no wrong verdicts (from an independent review)', () => {
+  const cccv = (cur) => compareRuns(readNeware(XML.replace('Step_ID="2" Step_Type="1"', 'Step_ID="2" Step_Type="7"').replace('<Stop_Volt Value="42000" />', '<Volt Value="42000" /><Stop_Curr Value="0.1" />')), [
+    { step: 1, code: 4, points: 5, duration: 60, timed: true, vEnd: 3.2, vMin: 3.2, vMax: 3.2, iMedian: 0, iAbsMax: 0, iEnd: 0 },
+    { step: 2, code: 7, points: 50, duration: 3600, timed: true, capAh: 0.002, vEnd: 4.2, vMin: 3.3, vMax: 4.2, iMedian: cur, iBefore: cur, iAbsMax: cur, iEnd: 0.0001 },
+  ]).findings.map((x) => x.code);
+
+  it('a last step that was cut short is not "finished"', async () => {
+    const c = await compare([rest, chg, dchg, chg, { ...dchg, t: 600, cap: 0.0003, v1: 3.9 }]);
+    expect(c.finished).toBe(false);
+    expect(c.summary).toMatch(/last one reached none of its limits/);
+  });
+
+  it('a CC-CV step at too low a current is found', () => {
+    expect(cccv(0.002)).not.toContain('run-current-low');
+    expect(cccv(0.001)).toContain('run-current-low');
+  });
+
+  it('missing timing rows give no false alarm and never shift runs', async () => {
+    const bad = (c) => c.findings.filter((x) => x.severity !== 'info');
+    expect(bad(await compare(GOOD, { untimed: (k, j) => k === 0 && j === 4 }))).toEqual([]); // end of the rest
+    expect(bad(await compare(GOOD, { untimed: (k, j) => k === 2 && j === 0 }))).toEqual([]); // start of the next step
+    const gone = await compare(GOOD, { untimed: (k) => k === 1 }); // a whole run
+    expect(bad(gone)).toEqual([]);
+    expect(gone.summary).toMatch(/not everything could be/);
+  });
+
+  it('short pulses are checked', () => {
+    const f = readNeware(XML.replace('<Time Value="60000" />', '<Time Value="10" />').replace('Step_Type="4"', 'Step_Type="2"'));
+    f.steps[0].si.curr = 0.01;
+    const pulse = (x) => compareRuns(f, [{ step: 1, code: 2, points: 2, duration: 0.01, timed: true, capAh: 0, vEnd: 3.2, vMin: 3.2, vMax: 3.2, iMedian: -0.01, iAbsMax: 0.01, iEnd: -0.01, ...x }]).findings.map((y) => y.code);
+    expect(pulse({})).toEqual([]);
+    expect(pulse({ duration: 2 })).toContain('run-past-time');
+    expect(pulse({ iEnd: 0.005 })).toEqual(expect.arrayContaining(['run-direction', 'run-current']));
+  });
+
+  it('a 0 V record is a record', async () => {
+    const c = await compare([{ ...rest, v0: 0, v1: 0 }, chg, dchg, chg, dchg]);
+    expect(c.findings.map((x) => x.code)).toEqual(['run-safety', 'cap-confirmed']);
+    expect(c.rows[1].current).toBeCloseTo(0.002, 6);
+  });
+
+  it('a step type the app does not model is not called correct', () => {
+    const f = readNeware(XML.replace('Step_ID="1" Step_Type="4"', 'Step_ID="1" Step_Type="8"'));
+    const c = compareRuns(f, [{ step: 1, code: 8, points: 5, duration: 30, timed: true, capAh: 0, vEnd: 4, vMin: 4, vMax: 4, iMedian: -0.001, iAbsMax: 0.001, iEnd: -0.001 }]);
+    expect(c.findings.map((x) => x.code)).toContain('not-checked');
+    expect(c.summary).not.toMatch(/did what/);
+  });
+});
+
 describe('plan vs. the tester\'s file', () => {
   const cell = { ...defaultCell('NMC'), capacityAh: 0.002 };
   const actual = readNeware(XML);
+  const asFile = (p) => protocolAsFiles(p, cell)[0].file;
   const plan = () => fileToProtocol(actual, cell.capacityAh);
 
   it('the same steps give no difference, also from BTS 7 units to BTS 8 units', () => {
-    expect(comparePlans(protocolAsFile(plan(), cell), actual)).toEqual([]);
+    expect(comparePlans(asFile(plan()), actual)).toEqual([]);
+  });
+
+  it('small but real differences are differences', () => {
+    const f = readNeware(XML);
+    f.steps[1].si.stopVolt = 4.204;
+    f.steps[3].si.count = 1001;
+    const g = readNeware(XML);
+    g.steps[3].si.count = 1000;
+    expect(comparePlans(g, f).map((x) => x.stepIndex)).toEqual([1, 3]);
+  });
+
+  it('says when a step has settings it does not compare', () => {
+    const f = readNeware(XML.replace('<Cap Value="7200" />', '<Cap Value="7200" /><Pow Value="1000" />'));
+    expect(comparePlans(actual, f)).toMatchObject([{ severity: 'info', code: 'plan-not-compared' }]);
+  });
+
+  it('a plan split at a pause is compared part by part', () => {
+    const p = { ...emptyProtocol(), name: 'p', exportMode: 'split', steps: [makeStep('Rest', { time: 60 }), makeStep('Pause', { label: 'Degassing' }), makeStep('CC_DChg', { rate: 1, volt: 3 }), makeStep('Rest', { time: 30 })] };
+    const parts = exportFiles(p, cell);
+    expect(parts.length).toBe(2);
+    for (const part of parts) expect(compareToPlans(protocolAsFiles(p, cell), readNeware(part.xml)).filter((x) => x.severity === 'error')).toEqual([]);
   });
 
   it('names what changed', () => {
     const p = plan();
     p.steps[2].cap = 0.5;
     p.steps[3].count = 3;
-    const d = comparePlans(protocolAsFile(p, cell), actual);
+    const d = comparePlans(asFile(p), actual);
     expect(d.map((x) => x.stepIndex)).toEqual([2, 3]);
     expect(d[0].message).toMatch(/capacity limit 1 mAh → 2 mAh/);
     expect(d[1].message).toMatch(/×3 → ×2/);
     const short = { ...emptyProtocol(), steps: [makeStep('Rest', { time: 60 })] };
-    expect(comparePlans(protocolAsFile(short, cell), actual).map((x) => x.code)).toContain('plan-length');
+    expect(comparePlans(asFile(short), actual).map((x) => x.code)).toContain('plan-length');
   });
 });
 

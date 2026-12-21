@@ -8,7 +8,8 @@ import { compressSim } from '../core/compress.js';
 import { fmtDuration, escapeHtml as esc } from '../core/format.js';
 import { renderTable, renderGlobalNotes, updateSelection, glyph } from '../ui/table.js';
 import { compareHtml } from '../ui/compare.js';
-import { compareRuns } from '../core/compare.js';
+import { protocolAsFiles } from '../neware/format.js';
+import { compareRuns, compareToPlans } from '../core/compare.js';
 import { reasonText } from '../ui/describe.js';
 import { renderLibrary } from './library.js';
 import {
@@ -47,7 +48,13 @@ function renderCompare() {
     I.compare = compareRuns(I.file, I.runs, I.sim);
     I.compareFor = [I.runs, I.sim];
   }
-  setHtml(el, compareHtml(I.compare, I.planDiff));
+  // Follows later edits in Build, so "match" never describes an older version of the plan.
+  const planFor = I.planOn ? `${B.version}|${JSON.stringify(state.cell)}` : null;
+  if (planFor && planFor !== I.planFor) {
+    try { I.planDiff = compareToPlans(protocolAsFiles(B.protocol, state.cell), I.file); } catch (err) { I.planDiff = [{ severity: 'error', message: `The Build protocol could not be compared: ${err.message}` }]; }
+  }
+  I.planFor = planFor;
+  setHtml(el, compareHtml(I.compare, I.planOn ? I.planDiff : null, B.protocol.name));
 }
 
 // Re-render after the current event, keeping focus and caret.
