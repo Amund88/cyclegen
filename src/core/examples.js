@@ -82,6 +82,54 @@ export function buildFormation(cell, options = {}) {
   return p;
 }
 
+// Pulse test: at each SOC a rest, a discharge pulse and (optionally) a charge pulse. The
+// pulses and the rests right after them record fast; the rest of the test does not.
+export const PULSE_DEFAULTS = {
+  chargeRate: 0.5,    // C, full charge at the start
+  socStepPct: 10,     // % of nominal between the pulse points
+  points: 9,          // pulse points: 90 %, 80 % … with the defaults
+  stepRate: 1 / 3,    // C, discharge between the points
+  restMin: 60,        // min, rest before each pulse
+  dchgRate: 1,        // C, discharge pulse
+  chgRate: 0.75,      // C, charge pulse; 0 = none
+  pulseS: 10,         // s, length of each pulse
+  relaxS: 40,         // s, rest after each pulse
+  recordS: 0.1,       // s, record interval during pulses and the rests after them
+};
+
+// What is wrong with a set of pulse options: { key, message }, or null.
+export function pulseProblem(o) {
+  for (const k of Object.keys(PULSE_DEFAULTS)) {
+    if (!(typeof o[k] === 'number' && Number.isFinite(o[k]) && (o[k] > 0 || (k === 'chgRate' && o[k] === 0)))) return { key: k, message: `${k} must be a number > 0.` };
+  }
+  if (!Number.isInteger(o.points)) return { key: 'points', message: 'The number of points must be a whole number.' };
+  if (o.points * o.socStepPct > 100) return { key: 'points', message: `${o.points} points of ${o.socStepPct} % is more than the cell holds.` };
+  const short = ['recordS', 'pulseS', 'relaxS'].find((k) => o[k] < 0.001);
+  return short ? { key: short, message: `${short}: 0.001 s or more.` } : null;
+}
+
+export function buildPulse(cell, options = {}) {
+  const o = { ...PULSE_DEFAULTS, ...options };
+  const fast = () => ({ record: { time: o.recordS, volt: null, curr: null } });
+  // Step down first: a charge pulse at 100 % SOC would hit the cutoff at once.
+  const down = makeStep('CC_DChg', { rate: o.stepRate, volt: cell.vMin, cap: o.socStepPct / 100, label: 'To next SOC' });
+  const s = [
+    makeStep('CCCV_Chg', { rate: o.chargeRate, volt: cell.vMax, stopRate: 0.05, label: 'Full charge' }),
+    makeStep('Rest', { time: o.restMin * 60 }),
+    down,
+    makeStep('Rest', { time: o.restMin * 60 }),
+    makeStep('CC_DChg', { rate: o.dchgRate, volt: cell.vMin, time: o.pulseS, label: 'Discharge pulse', ...fast() }),
+    makeStep('Rest', { time: o.relaxS, ...fast() }),
+  ];
+  if (o.chgRate > 0) {
+    s.push(makeStep('CC_Chg', { rate: o.chgRate, volt: cell.vMax, time: o.pulseS, label: 'Charge pulse', ...fast() }));
+    s.push(makeStep('Rest', { time: o.relaxS, ...fast() }));
+  }
+  if (o.points > 1) s.push(makeStep('Cycle', { target: down.id, count: o.points }));
+  const rate = (c) => `${+c.toPrecision(3)}C`;
+  return base('Pulse resistance', cell, s, `${o.points} SOC points, ${o.socStepPct} % apart; ${o.pulseS} s pulses ${rate(o.dchgRate)} dch${o.chgRate > 0 ? `, ${rate(o.chgRate)} ch` : ''}`);
+}
+
 export const EXAMPLES = {
   formation: {
     label: 'Formation…',
@@ -138,21 +186,8 @@ export const EXAMPLES = {
     },
   },
   pulse: {
-    label: 'Pulse resistance (HPPC-style)',
-    build(cell) {
-      const s = [];
-      s.push(makeStep('CCCV_Chg', { rate: 0.5, volt: cell.vMax, stopRate: 0.05 }));
-      // Step down 10 % first: a charge pulse at 100 % SOC would hit the cutoff at once.
-      const down = makeStep('CC_DChg', { rate: 1 / 3, volt: cell.vMin, cap: 0.1 });
-      s.push(down);
-      s.push(makeStep('Rest', { time: 3600 }));
-      s.push(makeStep('CC_DChg', { rate: 1, volt: cell.vMin, time: 10 }));
-      s.push(makeStep('Rest', { time: 40 }));
-      s.push(makeStep('CC_Chg', { rate: 0.75, volt: cell.vMax, time: 10 }));
-      s.push(makeStep('Rest', { time: 40 }));
-      s.push(makeStep('Cycle', { target: down.id, count: 9 }));
-      return base('Pulse resistance', cell, s, 'pulses at 90 % to 10 % SOC');
-    },
+    label: 'Pulse resistance (HPPC-style)…',
+    build: (cell, options) => buildPulse(cell, options),
   },
   buggy: {
     label: 'Buggy protocol (for the inspector)',

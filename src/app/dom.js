@@ -151,7 +151,7 @@ export function buildLayout(root) {
     <span class="fld" id="record-fields"><span>Record every</span><input class="box" id="r-time" data-record="time" placeholder="off"><i>s or</i><input class="box" id="r-volt" data-record="volt" placeholder="off"><i>V</i></span>
   </div>
   <main>
-    <section id="view-build"><div class="formpanel" id="formpanel" hidden></div>${viewHtml('build')}</section>
+    <section id="view-build"><div class="formpanel" id="formpanel" hidden></div><div class="formpanel" id="pulsepanel" hidden></div>${viewHtml('build')}</section>
     <section id="view-inspect" hidden>
       <div class="drop" id="drop">
         <div><b>Drop a Neware step file (.xml) or test data (.ndax) here</b> or <button class="link" id="btn-open2">open one</button>.</div>

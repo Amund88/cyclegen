@@ -168,3 +168,7 @@ Builder options (`--set key=value`):
 - `preRate` (0.05 C), `prePct` (10 % gentle initial charge), `formRate` (0.1 C), `formStop` (0.02 C).
 - `agingD` (3 days), `agingSocPct` (100), `degas` (false), `degasH` (2).
 - `checkCycles` (3), `checkRate` (0.333 C), `storeSocPct` (40).
+
+Pulse resistance test: same idea, `node tools/cyclegen.mjs pulse --capacity 5 --set dchgRate=2 -o protocols/pulse.json`. Options:
+- `chargeRate` (0.5 C), `points` (9), `socStepPct` (10 % of nominal between points), `stepRate` (0.333 C), `restMin` (60 min before each pulse).
+- `dchgRate` (1 C), `chgRate` (0.75 C, 0 = no charge pulse), `pulseS` (10 s), `relaxS` (40 s after each pulse), `recordS` (0.1 s, pulses and the rests after them only).

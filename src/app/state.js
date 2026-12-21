@@ -3,7 +3,7 @@
 
 import { defaultCell, CHEMISTRIES } from '../core/cell.js';
 import { emptyProtocol, STEP_TYPES } from '../core/protocol.js';
-import { FORMATION_DEFAULTS } from '../core/examples.js';
+import { FORMATION_DEFAULTS, PULSE_DEFAULTS } from '../core/examples.js';
 
 const STORE_KEY = 'cyclegen.v3';
 
@@ -15,6 +15,8 @@ export const state = {
   showModel: false,
   showFormation: false,
   formation: { ...FORMATION_DEFAULTS },
+  showPulse: false,
+  pulse: { ...PULSE_DEFAULTS },
   build: {
     protocol: emptyProtocol(), version: 0, selected: new Set(), anchor: null, sim: null, issues: [],
     undo: [], redo: [], lintedFor: null, detailPass: 1, wrapCount: '10',
@@ -71,6 +73,7 @@ export function load() {
     if (saved?.cell) state.cell = loadCell(saved.cell);
     if (saved?.options) state.options = { ...state.options, ...saved.options };
     if (saved?.formation) state.formation = { ...state.formation, ...saved.formation };
+    if (saved?.pulse) state.pulse = { ...state.pulse, ...saved.pulse };
     if (saved?.compress) state.compress = true;
     if (saved?.protocol && typeof saved.protocol === 'object') {
       B.protocol = loadProtocol(saved.protocol);
@@ -85,7 +88,7 @@ export function load() {
 export function save() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation, compress: state.compress,
+      cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation, pulse: state.pulse, compress: state.compress,
     }));
   } catch { /* storage unavailable */ }
 }

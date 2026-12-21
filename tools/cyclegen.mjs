@@ -16,6 +16,8 @@
 //                              that step file the plan? (--json; --capacity Ah adds simulated times)
 //   formation [--capacity Ah] [--chemistry X] [--set key=value …] [-o spec.json]
 //                              the app's formation builder (see FORMATION_DEFAULTS)
+//   pulse [--capacity Ah] [--chemistry X] [--set key=value …] [-o spec.json]
+//                              pulse resistance test at several SOCs (see PULSE_DEFAULTS)
 //   example <name> --capacity Ah [--chemistry X] [-o spec.json]   formationCycling | cycleLife | …
 //   help
 //
@@ -36,7 +38,7 @@ import { compareRuns, comparePlans, compareToPlans } from '../src/core/compare.j
 import { compareText } from '../src/ui/compare.js';
 import { inferStart } from '../src/core/protocol.js';
 import { defaultCell, CHEMISTRIES } from '../src/core/cell.js';
-import { buildFormation, EXAMPLES, FORMATION_DEFAULTS } from '../src/core/examples.js';
+import { buildFormation, buildPulse, pulseProblem, EXAMPLES, FORMATION_DEFAULTS, PULSE_DEFAULTS } from '../src/core/examples.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -237,15 +239,15 @@ const commands = {
 
   formation() {
     const cell = cellFromFlags({ required: true });
-    const opts = {};
-    for (const kv of multi.set) {
-      const [k, v] = String(kv).split('=');
-      if (!(k in FORMATION_DEFAULTS)) fail(`Unknown formation option "${k}". Options: ${Object.entries(FORMATION_DEFAULTS).map(([n, d]) => `${n}=${typeof d === 'number' ? +d.toPrecision(4) : d}`).join(', ')}`);
-      opts[k] = v === 'true' ? true : v === 'false' ? false : v === 'null' ? null : Number(v);
-      if (typeof opts[k] === 'number' && !Number.isFinite(opts[k])) fail(`formation option ${k}: "${v}" is not a number.`);
-    }
-    const p = buildFormation(cell, opts);
-    emitSpec(p, cell);
+    emitSpec(buildFormation(cell, optionsFrom(FORMATION_DEFAULTS, 'formation')), cell);
+  },
+
+  pulse() {
+    const cell = cellFromFlags({ required: true });
+    const o = optionsFrom(PULSE_DEFAULTS, 'pulse');
+    const bad = pulseProblem({ ...PULSE_DEFAULTS, ...o });
+    if (bad) fail(`pulse options: ${bad.message}`);
+    emitSpec(buildPulse(cell, o), cell);
   },
 
   example() {

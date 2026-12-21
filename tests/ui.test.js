@@ -206,6 +206,31 @@ describe('app', () => {
     expect(t.textContent).toMatch(/may not be the cell this file was written for/);
   });
 
+  it('builds a pulse test from its panel, keeps the BTS 8 choice, and asks before a trial export', async () => {
+    const { B } = app.state;
+    const pick = (sel, v) => { const el = document.querySelector(sel); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    pick('#export-format', 'bts8');
+    pick('#example', 'pulse');
+    await tick();
+    expect(document.querySelector('#pulsepanel').hidden).toBe(false);
+    document.querySelector('#pp-points').value = '12';
+    document.querySelector('#pp-create').click();
+    expect(document.querySelector('#toast').textContent).toMatch(/more than the cell holds/);
+    document.querySelector('#pp-points').value = '3';
+    document.querySelector('#pp-create').click();
+    await tick();
+    expect(document.querySelector('#pulsepanel').hidden).toBe(true);
+    expect(B.protocol.steps.at(-1).count).toBe(3);
+    expect(B.protocol.exportFormat).toBe('bts8');
+    expect(document.querySelector('#export-format').value).toBe('bts8');
+    const asked = [];
+    const before = window.confirm;
+    window.confirm = (m) => { asked.push(m); return false; };
+    document.querySelector('#btn-export').click();
+    window.confirm = before;
+    expect(asked.at(-1)).toMatch(/trial/);
+  });
+
   it('edits a constant-power step in watts and refuses to export it', async () => {
     const { B } = app.state;
     app.edits.replaceProtocol({ ...B.protocol, steps: [{ id: 'cp1', type: 'CP_DChg', power: 2, volt: 2.5 }] });

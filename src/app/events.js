@@ -17,6 +17,7 @@ import {
 } from './edits.js';
 import { readFile, importToBuild, exportBuild } from './files.js';
 import { readFormPanel } from './formation.js';
+import { readPulsePanel } from './pulse.js';
 import { wireLibrary } from './library.js';
 
 function setTab(tab) {
@@ -31,6 +32,8 @@ function wireTopBar() {
     const ex = EXAMPLES[key];
     e.target.value = '';
     if (!ex) return;
+    if (key === 'pulse') { state.showPulse = true; state.showFormation = false; render(); $('#pp-socStepPct')?.focus(); return; }
+    state.showPulse = false;
     if (key === 'formation') { state.showFormation = true; render(); $('#fp-wettingH')?.focus(); return; }
     state.showFormation = false; // another example replaces the draft: the formation form no longer applies
     replaceProtocol(ex.build(state.cell));
@@ -245,6 +248,23 @@ function wireFormationPanel() {
   });
 }
 
+function wirePulsePanel() {
+  const close = () => { state.showPulse = false; render(); };
+  $('#pulsepanel').addEventListener('click', (e) => {
+    if (e.target.closest('#pp-cancel')) { close(); return; }
+    if (!e.target.closest('#pp-create')) return;
+    const r = readPulsePanel();
+    if (r.error) { toast(r.error, 'error'); return; }
+    state.pulse = r.options;
+    state.showPulse = false;
+    replaceProtocol(EXAMPLES.pulse.build(state.cell, r.options));
+  });
+  $('#pulsepanel').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('input.box')) $('#pp-create').click();
+    if (e.key === 'Escape') close();
+  });
+}
+
 // Drop a file anywhere on the Inspect view.
 function wireDrop() {
   const insp = $('#view-inspect');
@@ -275,6 +295,7 @@ export function wireEvents() {
   wireView('inspect');
   wireKeys();
   wireFormationPanel();
+  wirePulsePanel();
   wireDrop();
   wireLibrary();
 }

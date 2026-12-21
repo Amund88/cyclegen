@@ -26,6 +26,7 @@ node tools/cyclegen.mjs export  <spec.json> [-o dir]     [--force] [--bts8]  # w
 node tools/cyclegen.mjs inspect <file.xml> --capacity <Ah> [--chemistry X] [-o spec.json]
 node tools/cyclegen.mjs compare <data.ndax> [plan.json | plan.xml] [--capacity <Ah>] [--json]
 node tools/cyclegen.mjs formation --capacity <Ah> --chemistry X [--set key=value …] -o spec.json
+node tools/cyclegen.mjs pulse --capacity <Ah> --chemistry X [--set key=value …] -o spec.json
 node tools/cyclegen.mjs example <formationCycling|cycleLife|…> --capacity <Ah> -o spec.json
 ```
 

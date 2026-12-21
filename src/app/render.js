@@ -17,6 +17,7 @@ import {
 } from './state.js';
 import { $, charts, preserveEdit, setHtml } from './dom.js';
 import { renderFormPanel } from './formation.js';
+import { renderPulsePanel } from './pulse.js';
 
 export function render() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
@@ -28,6 +29,7 @@ export function render() {
   $('#btn-to-build').disabled = !I.file;
   renderCellRow();
   renderFormPanel();
+  renderPulsePanel();
   $('#export-format').value = B.protocol.exportFormat === 'bts8' ? 'bts8' : 'bts7';
   const hasPause = B.protocol.steps.some((x) => x.type === 'Pause');
   $('#export-mode').hidden = !hasPause || state.tab !== 'build';

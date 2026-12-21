@@ -138,6 +138,7 @@ export function specToProtocol(spec) {
     if (!isObj(x)) { bad(`${where}: must be { time, volt, curr }.`); return null; }
     for (const k of Object.keys(x)) if (!RECORD_KEYS.includes(k)) bad(`${where}: unknown key "${k}" (allowed: ${RECORD_KEYS.join(', ')}).`);
     const out = {};
+    for (const k of RECORD_KEYS) if (x[k] === null) out[k] = null; // switched off, not "use the protocol's"
     if (x.time != null) { const t = parseTime(x.time); if (!(t > 0)) bad(`${where}.time must be a duration.`); else out.time = t; }
     if (x.volt != null) { const v = parseVolt(x.volt); if (!(v > 0)) bad(`${where}.volt must be a voltage step (e.g. 0.01 or "10mV").`); else out.volt = v; }
     if (x.curr != null) { const r = parseRate(x.curr, capAh); if (!(r > 0)) bad(`${where}.curr must be a current step.`); else out.curr = r; }

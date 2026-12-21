@@ -66,6 +66,14 @@ off only until the cell is precharged), initial charge, formation CC-CV, aging f
 optional **degassing**, capacity check cycles and a storage SOC. Steps get labels (Wetting, Aging, …) that show
 in the table and on the time axis; labels are not part of the Neware file.
 
+**Pulse resistance** (Load example → Pulse resistance…): full charge, then at each SOC a rest, a discharge pulse and an
+optional charge pulse. These are ordinary CC steps with a time limit; the pulses and the rests right after them record
+every 0.1 s (adjustable, check what your tester can do) while the rest of the test records at the normal interval.
+
+**Constant power** (CP charge / CP discharge) steps take watts. They are simulated and checked, including the current they
+reach at low voltage and a power the cell cannot deliver, but **not exported**: Neware step files have a `Pow` field, and
+no public source or file seen so far tells its unit. A step file saved from BTS with one constant-power step settles it.
+
 **Off-tester steps** (Pause, e.g. degassing) are shown on the time axis. Export (choice next to the button):
 - **One file** (default): the pause is written as an End step, so the test stops there. After degassing, start
   the same file again from the next step (the file's remark says which). A mid-file End is read back as a pause.
