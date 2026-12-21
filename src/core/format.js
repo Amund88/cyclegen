@@ -49,13 +49,15 @@ export function fmtRate(c) {
     const inv = 1 / a;
     if (Math.abs(inv - Math.round(inv)) < 1e-6 && Math.round(inv) <= 100) return `C/${Math.round(inv)}`;
   }
-  return `${+a.toFixed(3)}C`;
+  return `${a < 0.01 ? +a.toPrecision(3) : +a.toFixed(3)}C`;
 }
 
 export function fmtAmps(a) {
   if (a == null || !Number.isFinite(a)) return '—';
   const m = Math.abs(+a.toPrecision(6)); // 0.999999999 A (C/3 of 3 Ah after a round trip) is 1 A
-  if (m < 1) return `${+(a * 1000).toFixed(1)} mA`;
+  const mA = a * 1000;
+  // small cells: 0.02 mA must not read as 0 mA
+  if (m < 1) return `${m < 0.01 ? +mA.toPrecision(3) : +mA.toFixed(1)} mA`;
   return `${+a.toFixed(3)} A`;
 }
 

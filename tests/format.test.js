@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDuration, fmtDuration, fmtRate, toNum } from '../src/core/format.js';
+import { parseDuration, fmtDuration, fmtRate, fmtAmps, toNum } from '../src/core/format.js';
 import { parseRate } from '../src/ui/describe.js';
 
 describe('durations', () => {
@@ -54,5 +54,16 @@ describe('input parsing: review regressions', () => {
     expect(parseDuration('30min')).toBe(1800);
     expect(parseDuration('45sec')).toBe(45);
     expect(parseDuration('1h 30min')).toBe(5400);
+  });
+});
+
+describe('small cells', () => {
+  it('small currents and rates are not rounded to 0', () => {
+    expect(fmtAmps(0.002 / 100)).toBe('0.02 mA');
+    expect(fmtAmps(0.00006644)).toBe('0.0664 mA');
+    expect(fmtAmps(0.00132894)).toBe('1.33 mA');
+    expect(fmtAmps(0.0333333)).toBe('33.3 mA');
+    expect(fmtAmps(0)).toBe('0 mA');
+    expect(fmtRate(1 / 2500)).toBe('0.0004C');
   });
 });

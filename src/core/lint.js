@@ -38,6 +38,11 @@ export function lint(protocol, cell, sim) {
       if (needsRate && !(s.rate > 0)) add('error', 'no-rate', `${label(i)}: current must be > 0.`, at);
       if (usesCV(s.type) && !Number.isFinite(s.volt)) add('error', 'no-volt', `${label(i)}: hold voltage is required.`, at);
 
+      // The file holds whole µA: anything smaller is written as 0.
+      for (const [key, what] of [['rate', 'current'], ['stopRate', 'stop current']]) {
+        if (s[key] > 0 && Math.round(s[key] * cell.capacityAh * 1e6) < 1) add('error', 'current-zero', `${label(i)}: ${what} ${fmtRate(s[key])} is below the file's 1 µA resolution and is written as 0.`, at);
+      }
+
       const maxC = chg ? cell.maxChargeC : cell.maxDischargeC;
       if (s.rate > 0 && maxC > 0 && s.rate > maxC + 1e-9) {
         add('warn', 'rate-high', `${label(i)}: ${fmtRate(s.rate)} exceeds the cell's max ${chg ? 'charge' : 'discharge'} rate (${fmtRate(maxC)}).`, at);

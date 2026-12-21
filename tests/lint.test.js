@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { lint } from '../src/core/lint.js';
+import { writeNeware } from '../src/neware/format.js';
 import { simulate } from '../src/core/simulate.js';
 import { defaultCell } from '../src/core/cell.js';
 import { emptyProtocol, makeStep } from '../src/core/protocol.js';
@@ -15,6 +16,14 @@ describe('lint: static checks', () => {
   it('safety limit at the charge voltage', () => {
     const p = proto([makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })], { vUpper: 4.2, vLower: 2.4 });
     expect(codes(check(p), 'error')).toContain('safety-at-target');
+  });
+
+  it('a current that rounds to 0 in the file is an error; C/100 of 2 mAh is not', () => {
+    const small = { ...cell, capacityAh: 0.002 };
+    const p = (stopRate) => proto([makeStep('CCCV_Chg', { rate: 0.1, volt: 4.2, stopRate })]);
+    expect(codes(lint(p(0.0001), small, null), 'error')).toContain('current-zero');
+    expect(codes(lint(p(0.01), small, null))).not.toContain('current-zero');
+    expect(writeNeware(p(0.01), small)).toContain('<Stop_Curr Is_Select="1" Value="20" />');
   });
 
   it('safety limit only a few mV above the charge voltage', () => {
