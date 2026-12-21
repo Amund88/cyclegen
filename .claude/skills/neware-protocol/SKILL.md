@@ -104,8 +104,8 @@ of a file stops the channel there; the report says so, and `--restart-after-end`
 - The checks catch common mistakes, not every mistake. Don't call a file safe or ready to run; say the
   checks found no problems and that the user should review currents, cutoffs, safety limits and end
   conditions in BTS before starting it.
-- Two Neware semantics are assumed but not verified against a real tester: `Cycle_Count` = total runs, and
-  the capacity-limit unit. If a protocol depends on them (exact loop counts, capacity-limited steps),
+- Two Neware semantics are assumed but not verified on a BTS 7 tester: `Cycle_Count` = total runs (confirmed
+  in BTS 8 data), and the capacity-limit unit. If a protocol depends on them (exact loop counts, capacity-limited steps),
   mention it once; `examples/bts-check.xml` in the repo is the test file that settles them on a channel.
 - The browser app (`npm run dev` in the repo, http://localhost:5173) shows the same protocol interactively:
   the user can open an exported `.xml` in its Inspect tab, or Import it into Build to edit by hand.
