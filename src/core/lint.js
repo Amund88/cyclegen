@@ -332,9 +332,15 @@ function lintRun(protocol, cell, sim, add, label) {
     const d1 = starts[1] - starts[0];
     const d2 = starts[2] - starts[1];
     if (Math.abs(d2) > 0.01 && Math.sign(d1) === Math.sign(d2)) {
-      // A capacity-limited step in the body means the SOC stepping is deliberate (HPPC, GITT...).
-      const deliberate = steps.slice(sp.start, sp.cycleIndex).some((b) => b.cap > 0);
-      add(deliberate ? 'info' : 'warn', 'soc-drift', `Repeat at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (charge and discharge are not balanced).`, { stepIndex: sp.cycleIndex, t: (byStep.get(sp.start) ?? [])[1]?.t0 });
+      // Deliberate SOC stepping (HPPC, GITT...): a capacity-limited step in the body, or a body
+      // that only charges or only discharges, which cannot balance. Running into a limit is
+      // still reported by the other checks. An unknown step could be the other half.
+      const body = steps.slice(sp.start, sp.cycleIndex);
+      const kinds = new Set(body.map((b) => STEP_TYPES[b.type]?.kind));
+      const oneWay = kinds.has('chg') !== kinds.has('dchg') && !kinds.has('unknown');
+      const deliberate = oneWay || body.some((b) => b.cap > 0);
+      const why = oneWay ? `the loop only ${kinds.has('chg') ? 'charges' : 'discharges'}` : 'charge and discharge are not balanced';
+      add(deliberate ? 'info' : 'warn', 'soc-drift', `Repeat at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (${why}).`, { stepIndex: sp.cycleIndex, t: (byStep.get(sp.start) ?? [])[1]?.t0 });
     }
   }
 

@@ -116,6 +116,16 @@ describe('lint: checks on the simulated run', () => {
     expect(codes(check(p), 'warn')).toContain('soc-drift');
   });
 
+  it('a loop that only discharges (time-limited GITT) is a note, unless a step is unknown', () => {
+    const a = makeStep('CC_DChg', { rate: 1, volt: 2.5, time: 180 });
+    const run = (extra = []) => {
+      const p = { ...proto([a, makeStep('Rest', { time: 600 }), ...extra, makeStep('Cycle', { target: a.id, count: 10 })]), start: { empty: false, soc: 1 } };
+      return lint(p, cell, simulate(p, { ...cell, initialSoc: 1 })).find((i) => i.code === 'soc-drift');
+    };
+    expect(run()).toMatchObject({ severity: 'info', message: expect.stringContaining('only discharges') });
+    expect(run([makeStep('Unknown', { code: 9, rawLimit: {} })]).severity).toBe('warn');
+  });
+
   it('safety trip is reported where it happens', () => {
     const p = proto([makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })], { vUpper: 4.2, vLower: 2.4 });
     const trip = check(p).find((i) => i.code === 'run-safety-upper');
