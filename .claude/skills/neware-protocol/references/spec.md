@@ -37,7 +37,8 @@ problem at once, so fix them all and re-run.
 ```
 
 - `capacityAh` is required (number, or `"500mAh"`). All amps in the exported file come from it.
-- `chemistry` is one of NMC (4.2/2.5 V), NCA (4.2/2.7), LFP (3.65/2.5), LCO (4.35/3.0) and LTO (2.8/1.5).
+- `chemistry` is one of NMC (4.2/2.5 V), NCA (4.2/2.7), LFP (3.65/2.5), LCO (4.35/3.0), LTO (2.8/1.5) and
+  NVPF (4.2/2.0; sodium-ion with a vanadium phosphate cathode, not layered oxide).
   It sets the OCV shape and the default window. Without a chemistry, give `vMax` and `vMin`; the shape is then NMC.
 - `vMax` and `vMin` override the window. The checks compare every charge and discharge voltage against them.
 - `maxChargeC` and `maxDischargeC` (defaults 1 and 2) are used only by the checks.

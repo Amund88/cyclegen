@@ -74,7 +74,7 @@ export function specToProtocol(spec) {
   // ---- cell: capacity is required, because every exported amp depends on it ----
   const c = spec.cell;
   let cell = defaultCell('NMC');
-  if (!isObj(c)) bad('"cell" is required: { "capacityAh": …, "chemistry": "NMC" | "NCA" | "LFP" | "LCO" | "LTO" } (plus vMax/vMin if the window differs).');
+  if (!isObj(c)) bad(`"cell" is required: { "capacityAh": …, "chemistry": ${Object.keys(CHEMISTRIES).map((k) => `"${k}"`).join(' | ')} } (plus vMax/vMin if the window differs).`);
   else {
     for (const k of Object.keys(c)) if (!CELL_KEYS.includes(k)) bad(`cell: unknown key "${k}" (allowed: ${CELL_KEYS.join(', ')}).`);
     const chem = c.chemistry == null ? null : String(c.chemistry).toUpperCase();

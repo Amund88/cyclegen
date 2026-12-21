@@ -54,7 +54,7 @@ edit it by hand and **Save to library** back into the same file. So:
 
 ## Workflow
 
-**1. Pin down the cell first.** Chemistry (NMC, NCA, LFP, LCO, LTO), nominal capacity in Ah, and the voltage
+**1. Pin down the cell first.** Chemistry (NMC, NCA, LFP, LCO, LTO, NVPF sodium-ion), nominal capacity in Ah, and the voltage
 window if it differs from the chemistry default; max charge/discharge C if the user knows them. The
 capacity matters most: every current in the file is written in amps from it, so a wrong capacity makes a
 wrong file that still looks plausible. If the user didn't say, ask — never assume a capacity. Chemistry

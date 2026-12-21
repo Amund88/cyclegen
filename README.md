@@ -145,6 +145,10 @@ with adaptive time steps and ends exactly on the limit that fires. Loops follow 
 with count *N* runs its block *N* times in total, and inner loop counters reset when the loop exits.
 
 `tools/oracle/` holds an independent reference simulator (Python, fixed time step, written from this description
+The curves are typical shapes, not a specific cell. The sodium-ion one (NVPF / hard carbon) is computed from the electrode
+curves of Chayambuka et al., Electrochim. Acta 404 (2022) 139764, as published in [PyBaMM](https://github.com/pybamm-team/PyBaMM).
+Commercial sodium-ion cells often have a layered-oxide cathode instead, with another curve and window: not covered.
+
 rather than from the code); `node tools/oracle/compare.mjs` checks the app against it on random protocols.
 
 It is meant for timing, ordering and end conditions — not for predicting capacity or fitting data. Every result

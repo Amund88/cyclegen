@@ -36,6 +36,16 @@ export const CHEMISTRIES = {
     vMax: 2.8, vMin: 1.5,
     ocv: [[0, 1.5], [0.05, 2.1], [0.1, 2.2], [0.5, 2.3], [0.9, 2.4], [0.95, 2.55], [1, 2.8]],
   },
+  // Sodium-ion with a vanadium phosphate cathode. Computed from the electrode curves of
+  // Chayambuka et al., Electrochim. Acta 404 (2022) 139764, as published in PyBaMM (BSD-3),
+  // from the paper's charged state down to 2.0 V; the last 2 % are drawn up to 4.2 V.
+  // Layered-oxide sodium-ion cells have another shape and window: not covered.
+  NVPF: {
+    label: 'Na-ion: NVPF / hard carbon',
+    vMax: 4.2, vMin: 2.0,
+    ocv: [[0, 2.0], [0.02, 2.22], [0.05, 2.31], [0.1, 2.75], [0.15, 2.98], [0.2, 3.16], [0.3, 3.39], [0.4, 3.54],
+      [0.5, 3.6], [0.6, 4.06], [0.7, 4.09], [0.8, 4.1], [0.9, 4.12], [0.98, 4.13], [1, 4.2]],
+  },
 };
 
 export function defaultCell(chemistry = 'NMC') {

@@ -19,7 +19,7 @@
 //   help
 //
 // Cell options for .xml input (the file holds amps, the checks need the cell):
-//   --capacity <Ah> (required)  --chemistry NMC|NCA|LFP|LCO|LTO  --vmax <V>  --vmin <V>
+//   --capacity <Ah> (required)  --chemistry NMC|NCA|LFP|LCO|LTO|NVPF  --vmax <V>  --vmin <V>
 // Run options: --restart-after-end (simulate past a mid-file End), --ignore-safety
 //   (keep running after a safety trip), --full | --compressed (plot time axis).
 // Exit codes: 0 ok · 1 bad input · 2 check found errors, or compare found differences · 3 export refused.
