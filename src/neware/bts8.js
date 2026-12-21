@@ -4,8 +4,11 @@
 // github.com/EmpaEconversion/aurora-unicycler), which its authors tested on BTS 8.0.0:
 //   voltage 0.1 mV, time ms, current mA with decimals, capacity mA*s.
 // That exporter has no CC-CV step, no capacity limit on a step and no protection on a step.
-// Those three are written here with the version 15 field names and are unproven until a file
-// has been opened in BTS 8; examples/bts8-check.xml holds one of each.
+// For those, two other public projects agree with the fields written here (read, not copied):
+//   github.com/Interphases-Lab/neware8, a BTS 8 controller driver based on captures of the
+//   manufacturer's own traffic: CC-CV with Curr/Volt/Stop_Curr, Cap in mA*s, signed limits per step
+//   github.com/DigiBatt/bmgen, a protocol generator: CC-CV charge = 7 with the same fields
+// Still unproven until a file has been opened in BTS 8; examples/bts8-check.xml holds one of each.
 //
 // Only protocols made here are written: a file's own settings that the model doesn't hold
 // (noBts8 below) are refused rather than converted.

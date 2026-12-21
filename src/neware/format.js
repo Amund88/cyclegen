@@ -605,6 +605,7 @@ export function readNeware(xmlText) {
   });
 
   if (!steps.length) throw new Error('The file has no steps.');
+  if (bts8) checkRates(nodes.map(({ node }) => node.Limit?.Main ?? {}), Number(hv('MultCap')) / 3600, warnings);
   if (differs.length) warnings.push(`Step${differs.length > 1 ? 's' : ''} ${differs.join(', ')}: safety limits differ from the file-level ones (Whole_Prt). The step's own are used here, and the file-level ones where the step says nothing; check in BTS which apply.`);
   if (steps[steps.length - 1].type !== 'End') warnings.push('File does not end with an End step.');
   if (meta.startStep !== 1 && !(meta.startStep >= 1 && meta.startStep <= steps.length)) {
@@ -624,11 +625,40 @@ export function readNeware(xmlText) {
     if (x?.dropped) warnings.push(`Step ${k + 1}: ${x.dropped.join(', ')} — not understood${bts8 ? '' : ' and not kept on export'}.`);
     if (!x?.names.length) return;
     if (AUX_PATHS.some((p) => x[p])) note('auxiliary-channel (Aux) settings, e.g. temperature limits or protections', k);
-    const rest = x.names.filter((nm) => !AUX_PATHS.some((p) => nm.startsWith(`${p}/`)));
+    const rest = x.names.filter((nm) => !AUX_PATHS.some((p) => nm.startsWith(`${p}/`)) && !(bts8 && RATE_PATHS.includes(nm)));
     if (rest.length) note(`fields this app doesn't know (${[...new Set(rest)].join(', ')})`, k);
   });
   for (const [what, at] of kinds) warnings.push(`Step${at.length > 1 ? 's' : ''} ${at.join(', ')}: ${what} — ${keptText}.`);
   return { meta, steps, warnings };
+}
+
+// BTS 8 can store each current twice: in mA, and as a C-rate of the file's nominal capacity.
+// The mA value is the one used here. The two are compared, because which one BTS runs when
+// they disagree is not known. The capacity is MultCap when given, else the one the largest
+// current implies (it is rounded the least).
+const RATE_PATHS = ['Limit/Main/Rate', 'Limit/Main/Stop_Rate'];
+function checkRates(mains, multCap, warnings) {
+  const pairs = [];
+  const alone = [];
+  mains.forEach((m, k) => {
+    for (const [r, c] of [['Rate', 'Curr'], ['Stop_Rate', 'Stop_Curr']]) {
+      const rate = readSelected(m[r], true);
+      const mA = readSelected(m[c], true);
+      if (!(rate > 0)) { if (rate != null && rate !== 0) alone.push(k + 1); continue; }
+      if (mA > 0) pairs.push({ k: k + 1, rate, mA }); else alone.push(k + 1);
+    }
+  });
+  const list = (a) => { const u = [...new Set(a)]; return `Step${u.length > 1 ? 's' : ''} ${u.join(', ')}`; };
+  if (alone.length) warnings.push(`${list(alone)}: a C-rate is given without a current in mA — not simulated or checked.`);
+  if (!pairs.length) return;
+  const big = pairs.reduce((a, b) => (b.mA > a.mA ? b : a));
+  const cap = multCap > 0 ? multCap : big.mA / big.rate; // mAh
+  // BTS rounds the stored current to 0.001 mA; allow that, or 0.1 %.
+  const off = pairs.filter((x) => Math.abs(x.mA - x.rate * cap) > Math.max(0.00101, x.mA * 1e-3));
+  const mAh = +cap.toPrecision(4);
+  warnings.push(off.length
+    ? `${list(off.map((x) => x.k))}: the current in mA and the C-rate don't agree (for ${mAh} mAh). The mA value is used here; check in BTS which one applies.`
+    : `The currents are also given as C-rates, for a cell of ${mAh} mAh. The mA values are used here.`);
 }
 
 // A protocol as readNeware would see its export, for comparing plans. Works for a

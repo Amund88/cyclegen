@@ -113,3 +113,44 @@ describe('BTS 8 export (trial)', () => {
     expect(f.steps[6].protect).toMatchObject({ vUpper: 4, vLower: 3, aUpper: 0.5 });
   });
 });
+
+describe('C-rates stored beside the currents in a BTS 8 file', () => {
+  const file = (steps, head = '') => `<?xml version="1.0"?><root><config type="Step File" version="17"><Head_Info><Scale Value="1"/><Start_Step Value="1"/>${head}</Head_Info><Step_Info Num="${steps.length + 1}">${
+    [...steps, null].map((m, i) => `<Step${i + 1} Step_ID="${i + 1}" Step_Type="${m ? 1 : 6}">${m ? `<Limit><Main>${m}<Stop_Volt Value="42000"/></Main></Limit>` : ''}</Step${i + 1}>`).join('')}</Step_Info></config></root>`;
+  const step1 = (mA, rate) => `${mA == null ? '' : `<Curr Value="${mA}"/>`}<Rate Value="${rate}"/>`;
+  const warn = (...a) => readNeware(file(...a)).warnings.join('\n');
+
+  it('names the capacity when they agree, allowing for the rounding to 0.001 mA', () => {
+    const w = warn([step1(0.427, 0.2), step1(10.675, 5), step1(1.068, 0.5)]);
+    expect(w).toMatch(/for a cell of 2\.135 mAh/);
+    expect(w).not.toMatch(/doesn't know|don't agree/);
+  });
+
+  it('warns on the step where they disagree', () => {
+    expect(warn([step1(400, 0.2), step1(2000, 1), step1(900, 0.5)])).toMatch(/Step 3: the current in mA and the C-rate don't agree \(for 2000 mAh\)/);
+    expect(warn([step1(400, 0.2)], '<MultCap Value="3600000"/>')).toMatch(/Step 1: .*for 1000 mAh/); // MultCap 1000 mAh
+  });
+
+  it('says so when a step has only a C-rate', () => {
+    expect(warn([step1(null, 0.2)])).toMatch(/Step 1: a C-rate is given without a current/);
+  });
+
+  it('still names the C-rate as unknown in other file versions', () => {
+    expect(readNeware(file([step1(400, 0.2)]).replace('version="17"', 'version="15"')).warnings.join()).toMatch(/Limit\/Main\/Rate/);
+  });
+});
+
+it('the check sheet in docs matches examples/bts8-check.xml', () => {
+  const f = readNeware(readFileSync(new URL('../examples/bts8-check.xml', import.meta.url), 'utf8'));
+  const rows = readFileSync(new URL('../docs/bts8-check.md', import.meta.url), 'utf8').split('\n').filter((l) => /^\| \d/.test(l)).map((l) => l.split('|').slice(1, -1).map((x) => x.trim()));
+  const names = { Rest: 'Rest', Cycle: 'Cycle', CC_Chg: 'CC charge', CV_Chg: 'CV charge', CV_DChg: 'CV discharge', CCCV_DChg: 'CC-CV discharge', CCCV_Chg: 'CC-CV charge', End: 'End' };
+  const mA = (a) => `${+(a * 1000).toFixed(3)} mA`;
+  const want = f.steps.map(({ type, si }, i) => [String(i + 1), names[type], si.curr ? mA(si.curr) : '–', si.volt ? `${si.volt} V` : '–',
+    type === 'Cycle' ? `back to step ${si.startStep}, ${si.count} times` : si.stopVolt ? `${si.stopVolt} V, or ${+(si.capAh * 1000).toFixed(3)} mAh` : si.stopCurr ? mA(si.stopCurr) : '–',
+    si.time ? (si.time < 60 ? `${si.time} s` : `${si.time / 60} min`) : '–']);
+  expect(rows).toEqual(want);
+  const lim = (n) => { const p = f.steps[n - 1].protect; return [p.vLower, p.vUpper, p.aUpper]; };
+  for (const n of [1, 3, 4, 5, 6]) expect(lim(n)).toEqual([3, 4.25, 1]);
+  expect(lim(7)).toEqual([3, 4, 0.5]);
+  expect(f.steps[2].record).toMatchObject({ time: 1, volt: 0.005, curr: null });
+});

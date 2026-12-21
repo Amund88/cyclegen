@@ -221,16 +221,24 @@ cell at 30–70 % SOC: open it in BTS and check the step names, run it, then com
 top of `tools/bts-check.mjs`. Also save the file from BTS and drop the saved copy into `tests/fixtures/bts/`:
 every file there is round-trip tested (`npm test`), which checks the reader against a file BTS itself wrote.
 
+No access to BTS yourself? [docs/bts8-check.md](docs/bts8-check.md) is a ten-minute check to send to someone who has BTS 8.
+
 ### BTS 8 step files
 
 BTS 8 writes config version 17. Such files can be opened, checked and simulated. A file **opened from BTS 8 is not
 written back**: export refuses it in the app and on the command line.
 
+BTS 8 can store a current both in mA and as a C-rate. The mA value is used; Inspect says which cell capacity the C-rates
+belong to, and warns when the two disagree.
+
 **Writing BTS 8 files is a trial.** Choose "BTS 8 file (trial)" next to Export, or `export --bts8`; the file name ends in `_bts8`. No file written here
 has been opened in BTS 8 yet, so compare every value in BTS before starting. The layout and units follow the exporter in
 Empa's [aurora-unicycler](https://github.com/EmpaEconversion/aurora-unicycler) (MIT), whose docs say it was tested on
-BTS 8.0.0. It has no CC-CV step, no capacity limit on a step and no safety limits on a step; here those use the version
-15 field names and are a guess. `examples/bts8-check.xml` (1 Ah cell, made by `tools/bts-check.mjs`) holds one of each: open it in BTS 8
+BTS 8.0.0. It has no CC-CV step, no capacity limit on a step and no safety limits on a step. For those three, the fields
+written here agree with two other public projects: [neware8](https://github.com/Interphases-Lab/neware8), a driver for a
+BTS 8 controller based on captured traffic from Neware's own software (CC-CV fields, `Cap` in mA·s, signed current limits per
+step), and [bmgen](https://github.com/DigiBatt/bmgen) (CC-CV charge). That was checked by reading their code, not by running a
+file. `examples/bts8-check.xml` (1 Ah cell, made by `tools/bts-check.mjs`) holds one of each: open it in BTS 8
 without starting it and compare. Safety limits and recording are written once for the file when all steps share them,
 otherwise on every step. A protocol carrying settings from an opened file that can't be converted is refused.
 
