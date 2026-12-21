@@ -93,7 +93,8 @@ test stops and must be restarted, that step labels are not in the file).
 written for (ask if unknown; the report warns when the file's voltages or currents don't fit the cell).
 It prints a report and writes a spec next to the file (or to `-o`): to change the file, edit that spec and
 `export` it — data the spec doesn't model (Aux channels, pulse/sim definitions, extra protections) rides
-along in `_file` fields and is written back unchanged; leave those fields alone. An End step in the middle
+along in `_file` fields and is written back unchanged; leave those fields alone. A BTS 8 file (config version
+17) can be inspected but not exported, not even with `--force`: say so before the user starts editing it. An End step in the middle
 of a file stops the channel there; the report says so, and `--restart-after-end` shows the rest.
 
 ## Being straight about what this is

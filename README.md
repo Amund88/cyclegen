@@ -198,6 +198,23 @@ cell at 30–70 % SOC: open it in BTS and check the step names, run it, then com
 top of `tools/bts-check.mjs`. Also save the file from BTS and drop the saved copy into `tests/fixtures/bts/`:
 every file there is round-trip tested (`npm test`), which checks the reader against a file BTS itself wrote.
 
+### BTS 8 step files (read only)
+
+BTS 8 writes config version 17. Such files can be opened, checked and simulated, but **not exported**: a file
+opened from BTS 8 is refused by the export in the app and on the command line, because nothing written here has
+been opened in a real BTS 8 yet. What differs from version 15, seen in two public `.ndax` files (a zip holding
+`Step.xml` and the measured data) from the
+[NewareNDA](https://github.com/Solid-Energy-Systems/NewareNDA) test data:
+
+- `Is_Select` is left out; a field that is present is set.
+- `Scale` is 1, and currents are in mA with decimals. Confirmed: 0.06644 in the file, 0.0664 mA measured.
+  Voltage (0.1 mV) and time (ms) are unchanged, also confirmed against the data.
+- Capacity is read as mA·s, i.e. 1000 times coarser than in version 15, like the current. This is **inferred**: no
+  step in those files stops on capacity. The one capacity protection there reads as exactly 58 Ah, next to a 115 A
+  current limit. A file with a capacity limit on a step gets a warning.
+- `Whole_Prt` holds file-level protection and recording. It is used where a step has none of its own; where the two
+  differ, the step's own limit is used and a warning says so.
+
 ## Layout
 
 ```

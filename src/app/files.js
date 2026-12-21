@@ -3,7 +3,7 @@
 import { inferStart, cloneProtocol } from '../core/protocol.js';
 import { lint, cellMismatch } from '../core/lint.js';
 import { simulate } from '../core/simulate.js';
-import { readNeware, fileToProtocol, exportFiles, describeKeep } from '../neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../neware/format.js';
 import {
   state, B, simCell, snapshotKey, simOptions,
 } from './state.js';
@@ -52,6 +52,7 @@ export function importToBuild(text, name) {
 export function exportBuild() {
   const p = B.protocol;
   if (!p.steps.length) { toast('Nothing to export yet.', 'error'); return; }
+  if (isBts8(p.fileMeta)) { toast(BTS8_NO_EXPORT, 'error'); return; }
   // The last background result may predate the latest edit: check what is being exported.
   const cell = simCell('build');
   const opts = simOptions('build');

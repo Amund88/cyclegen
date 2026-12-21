@@ -6,12 +6,22 @@
 //   time     ms       (s  x 1e3)
 //   capacity uA*s     (Ah x 3.6e9)
 // All values are written as integers.
+//
+// BTS 8 step files (config version 17) can be read but not written. They leave Is_Select
+// out on fields that are set, and with Scale = 1 hold currents in mA (decimals) and
+// capacity in mA*s; voltage and time are as above. See README "BTS 8 step files".
 
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
 import { STEP_TYPES, CODE_TO_TYPE, makeStep, splitAtPauses, loopCount } from '../core/protocol.js';
 import { toAscii } from '../core/format.js';
 
 export const UNITS = { volt: 1e4, curr: 1e6, time: 1e3, cap: 3.6e9 };
+// Current units confirmed against the measured current in a BTS 8 data file. Capacity is
+// inferred: the same factor 1000 as the current, so mA*s.
+const UNITS_SCALE1 = { ...UNITS, curr: 1e3, cap: 3.6e6 };
+// Version 17 is the only BTS 8 version seen so far.
+export const isBts8 = (fileMeta) => Number(fileMeta?.version) >= 17;
+export const BTS8_NO_EXPORT = 'This protocol was opened from a BTS 8 step file. Writing BTS 8 files is not supported yet, and a BTS 7 copy of it could be wrong, so it is not exported.';
 const raw = (kind, value) => Math.round(value * UNITS[kind]);
 
 const EOL = '\r\n';
@@ -72,6 +82,7 @@ const xmlAttr = (s) => toAscii(s)
 
 // protocol (C-rates) + cell capacity -> XML string
 export function writeNeware(protocol, cell) {
+  if (isBts8(protocol.fileMeta)) throw new Error(BTS8_NO_EXPORT);
   const cap = cell.capacityAh;
   const A = (c) => (c > 0 ? raw('curr', c * cap) : null);
   const V = (v) => (Number.isFinite(v) ? raw('volt', v) : null);
@@ -379,12 +390,22 @@ export function describeKeep(step) {
   return out;
 }
 
-const selected = (node) => {
+// `bare`: a value without Is_Select counts as set (BTS 8 leaves unset fields out instead).
+const readSelected = (node, bare) => {
   if (!node || typeof node !== 'object') return null;
-  if (String(node['@_Is_Select']) !== '1') return null;
+  const sel = node['@_Is_Select'];
+  if (sel == null ? !bare || String(node['@_Value'] ?? '').trim() === '' : String(sel) !== '1') return null;
   const n = Number(node['@_Value']);
   return Number.isFinite(n) ? n : null;
 };
+
+const protectOf = (main, selected) => ({
+  vUpper: selected(main?.Volt?.Upper),
+  vLower: selected(main?.Volt?.Lower),
+  aUpper: selected(main?.Curr?.Upper),
+  aLower: selected(main?.Curr?.Lower),
+});
+const recordOf = (main, selected) => ({ time: selected(main?.Time), volt: selected(main?.Volt), curr: selected(main?.Curr) });
 
 // XML string -> file description in SI units (A, V, s, Ah), independent of cell capacity.
 export function readNeware(xmlText) {
@@ -412,13 +433,28 @@ export function readNeware(xmlText) {
     startStep: Number(hv('Start_Step') ?? 1),
     declaredSteps: Number(config.Step_Info['@_Num']),
   };
-  if (String(meta.version) !== '15') warnings.push(`File is config version ${meta.version}; this reader was written for version 15.`);
+  const bts8 = isBts8(meta);
+  const units = bts8 && meta.scale === 1 ? UNITS_SCALE1 : UNITS;
+  const selected = (node) => readSelected(node, bts8);
+  const keptText = bts8 ? 'not simulated or checked' : 'not simulated or checked; kept on export';
+  if (bts8) warnings.push(`BTS 8 step file (config version ${meta.version}): it can be viewed and simulated here, but not exported.`);
+  else if (String(meta.version) !== '15') warnings.push(`File is config version ${meta.version}; this reader was written for version 15.`);
   if (hv('Scale') == null) warnings.push('Head_Info has no Scale; values were read assuming Scale 1000.');
-  else if (meta.scale !== 1000) warnings.push(`Head_Info Scale is ${hv('Scale')}, not 1000 — unit conversion may be off.`);
+  else if (meta.scale !== 1000 && units === UNITS) warnings.push(`Head_Info Scale is ${hv('Scale')}, not 1000 — unit conversion may be off.`);
   let extras = { fileMeta: {}, names: [], steps: new Map() };
   try { extras = fileExtras(orderedParser.parse(xmlText)); } catch { /* the main parse succeeded: go on without extras */ }
   meta.fileMeta = extras.fileMeta;
-  if (extras.names.length) warnings.push(`File-level settings this app doesn't model (${[...new Set(extras.names)].join(', ')}) — not checked; kept on export.`);
+  // BTS 8 file-level limits and record conditions: used where a step has none of its own.
+  const whole = bts8 ? config.Whole_Prt ?? {} : {};
+  const wholeProtect = protectOf(whole.Protect?.Main, selected);
+  const wholeRecord = recordOf(whole.Record?.Main, selected);
+  const fileNames = extras.names.filter((nm) => !(bts8 && nm === 'Whole_Prt'));
+  if (bts8) {
+    if (wholeProtect.aLower != null) fileNames.push('Whole_Prt lower current limit');
+    if (selected(whole.Protect?.Main?.Cap?.Upper) != null) fileNames.push('Whole_Prt capacity limit');
+    if (['Protect', 'Record'].some((k) => whole[k]?.Aux && typeof whole[k].Aux === 'object')) fileNames.push('Whole_Prt auxiliary-channel limits, e.g. temperature');
+  }
+  if (fileNames.length) warnings.push(`File-level settings this app doesn't model (${[...new Set(fileNames)].join(', ')}) — ${bts8 ? 'not checked.' : 'not checked; kept on export.'}`);
 
   const keys = Object.keys(config.Step_Info).filter((k) => /^Step\d+$/.test(k));
   const dup = keys.filter((k) => Array.isArray(config.Step_Info[k]));
@@ -427,6 +463,7 @@ export function readNeware(xmlText) {
     .sort((a, b) => Number(a.node['@_Step_ID']) - Number(b.node['@_Step_ID']));
   if (meta.declaredSteps !== nodes.length) warnings.push(`Step_Info declares ${meta.declaredSteps} steps but the file contains ${nodes.length}.`);
 
+  const differs = []; // steps whose own limits are not the file-level ones
   const steps = nodes.map(({ node: n, tag }, idx) => {
     const id = Number(n['@_Step_ID']);
     if (id !== idx + 1) warnings.push(`Step IDs are not consecutive (found ${id} at position ${idx + 1}).`);
@@ -445,14 +482,11 @@ export function readNeware(xmlText) {
       if (v != null) rawOther[f] = v;
     }
     const pm = n.Protect?.Main ?? {};
-    const protect = {
-      vUpper: selected(pm.Volt?.Upper),
-      vLower: selected(pm.Volt?.Lower),
-      aUpper: selected(pm.Curr?.Upper),
-      aLower: selected(pm.Curr?.Lower),
-    };
-    const rm = n.Record?.Main ?? {};
-    const record = { time: selected(rm.Time), volt: selected(rm.Volt), curr: selected(rm.Curr) };
+    const own = protectOf(pm, selected);
+    const protect = Object.fromEntries(Object.keys(own).map((k) => [k, own[k] ?? wholeProtect[k]]));
+    if (Object.keys(own).some((k) => own[k] != null && wholeProtect[k] != null && own[k] !== wholeProtect[k])) differs.push(idx + 1);
+    const ownRecord = recordOf(n.Record?.Main, selected);
+    const record = Object.values(ownRecord).some((v) => v != null) ? ownRecord : wholeRecord;
 
     const keep = {};
     const pick = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null));
@@ -470,7 +504,7 @@ export function readNeware(xmlText) {
       if (Object.keys(rec).length || Object.keys(prot).length) keep.endRaw = { record: rec, protect: prot };
     }
     const kProt = pick({
-      CurrLower: protect.aLower,
+      CurrLower: own.aLower,
       CapUpper: selected(pm.Cap?.Upper),
       BgfsTime: selected(pm.Bgfs?.Time),
       BgfsVolt: selected(pm.Bgfs?.Volt),
@@ -493,12 +527,12 @@ export function readNeware(xmlText) {
     if (xml) keep.xml = xml;
 
     const si = {
-      curr: rawLimit.Curr != null ? rawLimit.Curr / UNITS.curr : null,
-      volt: rawLimit.Volt != null ? rawLimit.Volt / UNITS.volt : null,
-      stopVolt: rawLimit.Stop_Volt != null ? rawLimit.Stop_Volt / UNITS.volt : null,
-      stopCurr: rawLimit.Stop_Curr != null ? rawLimit.Stop_Curr / UNITS.curr : null,
-      time: rawLimit.Time != null ? rawLimit.Time / UNITS.time : null,
-      capAh: rawLimit.Cap != null ? rawLimit.Cap / UNITS.cap : null,
+      curr: rawLimit.Curr != null ? rawLimit.Curr / units.curr : null,
+      volt: rawLimit.Volt != null ? rawLimit.Volt / units.volt : null,
+      stopVolt: rawLimit.Stop_Volt != null ? rawLimit.Stop_Volt / units.volt : null,
+      stopCurr: rawLimit.Stop_Curr != null ? rawLimit.Stop_Curr / units.curr : null,
+      time: rawLimit.Time != null ? rawLimit.Time / units.time : null,
+      capAh: rawLimit.Cap != null ? rawLimit.Cap / units.cap : null,
       startStep: rawOther.Start_Step ?? null,
       count: rawOther.Cycle_Count ?? null,
     };
@@ -513,20 +547,23 @@ export function readNeware(xmlText) {
       unmodelled,
       keep,
       protect: {
-        vUpper: protect.vUpper != null ? protect.vUpper / UNITS.volt : null,
-        vLower: protect.vLower != null ? protect.vLower / UNITS.volt : null,
-        aUpper: protect.aUpper != null ? protect.aUpper / UNITS.curr : null,
-        aLower: protect.aLower != null ? protect.aLower / UNITS.curr : null,
+        vUpper: protect.vUpper != null ? protect.vUpper / units.volt : null,
+        vLower: protect.vLower != null ? protect.vLower / units.volt : null,
+        aUpper: protect.aUpper != null ? protect.aUpper / units.curr : null,
+        aLower: protect.aLower != null ? protect.aLower / units.curr : null,
       },
       record: {
-        time: record.time != null ? record.time / UNITS.time : null,
-        volt: record.volt != null ? record.volt / UNITS.volt : null,
-        curr: record.curr != null ? record.curr / UNITS.curr : null,
+        time: record.time != null ? record.time / units.time : null,
+        volt: record.volt != null ? record.volt / units.volt : null,
+        curr: record.curr != null ? record.curr / units.curr : null,
       },
     };
   });
 
   if (!steps.length) throw new Error('The file has no steps.');
+  if (differs.length) warnings.push(`Step${differs.length > 1 ? 's' : ''} ${differs.join(', ')}: safety limits differ from the file-level ones (Whole_Prt). The step's own are used here; check in BTS which apply.`);
+  const capAt = steps.filter((s) => s.rawLimit.Cap != null).map((s) => s.index + 1);
+  if (units === UNITS_SCALE1 && capAt.length) warnings.push(`Step${capAt.length > 1 ? 's' : ''} ${capAt.join(', ')}: capacity limits are read as mA·s, which is inferred and not confirmed for BTS 8 — compare them with BTS.`);
   if (steps[steps.length - 1].type !== 'End') warnings.push('File does not end with an End step.');
   if (meta.startStep !== 1 && !(meta.startStep >= 1 && meta.startStep <= steps.length)) {
     warnings.push(`Head_Info Start_Step is ${hv('Start_Step')}, which is not a step of this file.`);
@@ -542,13 +579,13 @@ export function readNeware(xmlText) {
     }
     if (unused.length) note(`${[...new Set(unused)].join(', ')} set on a step type that doesn't use ${unused.length > 1 ? 'them' : 'it'} here`, k);
     const x = s.keep.xml;
-    if (x?.dropped) warnings.push(`Step ${k + 1}: ${x.dropped.join(', ')} — not understood and not kept on export.`);
+    if (x?.dropped) warnings.push(`Step ${k + 1}: ${x.dropped.join(', ')} — not understood${bts8 ? '' : ' and not kept on export'}.`);
     if (!x?.names.length) return;
     if (AUX_PATHS.some((p) => x[p])) note('auxiliary-channel (Aux) settings, e.g. temperature limits or protections', k);
     const rest = x.names.filter((nm) => !AUX_PATHS.some((p) => nm.startsWith(`${p}/`)));
     if (rest.length) note(`fields this app doesn't know (${[...new Set(rest)].join(', ')})`, k);
   });
-  for (const [what, at] of kinds) warnings.push(`Step${at.length > 1 ? 's' : ''} ${at.join(', ')}: ${what} — not simulated or checked; kept on export.`);
+  for (const [what, at] of kinds) warnings.push(`Step${at.length > 1 ? 's' : ''} ${at.join(', ')}: ${what} — ${keptText}.`);
   return { meta, steps, warnings };
 }
 

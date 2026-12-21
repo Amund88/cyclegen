@@ -27,7 +27,7 @@ import path from 'node:path';
 import { specToProtocol, protocolToSpec, SpecError } from '../src/agent/spec.js';
 import { analyze, reportText } from '../src/agent/report.js';
 import { plotSvg, reportHtml } from '../src/agent/plot.js';
-import { readNeware, fileToProtocol, exportFiles, describeKeep } from '../src/neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../src/neware/format.js';
 import { inferStart } from '../src/core/protocol.js';
 import { defaultCell, CHEMISTRIES } from '../src/core/cell.js';
 import { buildFormation, EXAMPLES, FORMATION_DEFAULTS } from '../src/core/examples.js';
@@ -149,6 +149,7 @@ const commands = {
 
   export() {
     const l = load(pos[0]);
+    if (isBts8(l.protocol.fileMeta)) fail(BTS8_NO_EXPORT, 3); // --force doesn't change this
     const a = run(l);
     const errors = a.report.counts.error;
     if (errors && !flags.force) {
@@ -184,7 +185,9 @@ const commands = {
     else {
       for (const w of l.warnings) out(`File: ${w}`);
       out(reportText(a.report));
-      out(`\nSpec written to ${path.resolve(target)} — edit it and run export to write the file back (data the spec doesn't model is kept under "_file").`);
+      out(isBts8(l.protocol.fileMeta)
+        ? `\nSpec written to ${path.resolve(target)}. ${BTS8_NO_EXPORT}`
+        : `\nSpec written to ${path.resolve(target)} — edit it and run export to write the file back (data the spec doesn't model is kept under "_file").`);
     }
   },
 

@@ -4,7 +4,7 @@
 
 import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans, codeName } from './protocol.js';
 import { fmtDuration, fmtRate, fmtVolt, toAscii } from './format.js';
-import { describeKeep } from '../neware/format.js';
+import { describeKeep, isBts8 } from '../neware/format.js';
 import { CHEMISTRIES } from './cell.js';
 
 const V_TOL = 0.005;
@@ -145,7 +145,8 @@ export function lint(protocol, cell, sim) {
 
   // A file read with another Scale: the reader assumed 1000, and so does every value written.
   const fm = protocol.fileMeta ?? {};
-  if (fm.scale != null && String(fm.scale) !== '1000') {
+  if (isBts8(fm)) add('info', 'bts8-file', 'Opened from a BTS 8 step file: it can be viewed, edited and simulated here, but not exported.');
+  else if (fm.scale != null && String(fm.scale) !== '1000') {
     add('warn', 'file-scale', `The file declares Head_Info Scale ${fm.scale}; values were read and are written assuming Scale 1000, so currents, voltages and times may be off by a factor. The exported file keeps Scale ${fm.scale}.`);
   }
 

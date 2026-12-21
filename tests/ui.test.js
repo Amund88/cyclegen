@@ -46,6 +46,16 @@ describe('app', () => {
     expect(document.querySelector('#table-build').innerHTML).toContain('<table');
   });
 
+  it('refuses to export a protocol opened from a BTS 8 file', async () => {
+    const { B } = app.state;
+    const { exportBuild } = await import('../src/app/files.js');
+    const before = B.protocol.fileMeta;
+    B.protocol.fileMeta = { version: '17', scale: '1' };
+    exportBuild();
+    expect(document.querySelector('#toast').textContent).toMatch(/BTS 8/);
+    if (before) B.protocol.fileMeta = before; else delete B.protocol.fileMeta;
+  });
+
   it('Inspect shows kept Aux settings, the start step and the mid-file End', async () => {
     const { state, I } = app.state;
     state.tab = 'inspect';
