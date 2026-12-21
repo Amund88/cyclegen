@@ -24,13 +24,14 @@ node tools/cyclegen.mjs check   <spec.json | file.xml>   [--json]          # sim
 node tools/cyclegen.mjs plot    <spec.json | file.xml>   [-o out.html]     # HTML report with V/I plot
 node tools/cyclegen.mjs export  <spec.json> [-o dir]     [--force]         # write Neware .xml file(s)
 node tools/cyclegen.mjs inspect <file.xml> --capacity <Ah> [--chemistry X] [-o spec.json]
+node tools/cyclegen.mjs compare <data.ndax> [plan.json | plan.xml] [--capacity <Ah>] [--json]
 node tools/cyclegen.mjs formation --capacity <Ah> --chemistry X [--set key=value …] -o spec.json
 node tools/cyclegen.mjs example <formationCycling|cycleLife|…> --capacity <Ah> -o spec.json
 ```
 
 `.xml` input also takes `--vmax/--vmin`, and `--restart-after-end` (simulate past a mid-file End step).
 `--ignore-safety` keeps simulating after a safety trip, to find the next bug in one pass. Exit codes:
-0 ok, 1 bad input (spec problems are listed — fix all of them), 2 the check found errors, 3 export refused.
+0 ok, 1 bad input (spec problems are listed — fix all of them), 2 the check found errors (`compare`: differences), 3 export refused.
 
 ## Where things are saved: the protocol library
 
@@ -96,6 +97,10 @@ It prints a report and writes a spec next to the file (or to `-o`): to change th
 along in `_file` fields and is written back unchanged; leave those fields alone. A BTS 8 file (config version
 17) can be inspected but not exported, not even with `--force`: say so before the user starts editing it. An End step in the middle
 of a file stops the channel there; the report says so, and `--restart-after-end` shows the rest.
+
+**Finished or running tests.** `compare` reads a BTS 8 data file (`.ndax`), checks it against the step file inside
+it, and, given the plan, checks that the tester has the planned steps. Lead with the summary line, then the
+differences. What ended a step is inferred from its last values: say so if the user is about to act on it.
 
 ## Being straight about what this is
 

@@ -3,8 +3,9 @@
 import { CHEMISTRIES } from '../core/cell.js';
 import { cloneProtocol } from '../core/protocol.js';
 import { EXAMPLES } from '../core/examples.js';
+import { comparePlans } from '../core/compare.js';
 import { toNum } from '../core/format.js';
-import { writeNeware } from '../neware/format.js';
+import { writeNeware, protocolAsFile } from '../neware/format.js';
 import {
   state, B, I, viewState, save, selIdxOf, selectedIndices, selectIds,
 } from './state.js';
@@ -257,7 +258,18 @@ function wireDrop() {
   });
 }
 
+// "Compare with the Build protocol" in the measured-data panel.
+function wireCompare() {
+  $('#compare').addEventListener('click', (e) => {
+    if (!e.target.closest('#btn-plan')) return;
+    try { I.planDiff = comparePlans(protocolAsFile(B.protocol, state.cell), I.file); } catch (err) { toast(err.message, 'error'); return; }
+    I.planName = B.protocol.name;
+    render();
+  });
+}
+
 export function wireEvents() {
+  wireCompare();
   wireTopBar();
   wireCellRow();
   wireView('build');

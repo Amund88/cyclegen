@@ -7,6 +7,8 @@ import { summarize } from '../core/lint.js';
 import { compressSim } from '../core/compress.js';
 import { fmtDuration, escapeHtml as esc } from '../core/format.js';
 import { renderTable, renderGlobalNotes, updateSelection, glyph } from '../ui/table.js';
+import { compareHtml } from '../ui/compare.js';
+import { compareRuns } from '../core/compare.js';
 import { reasonText } from '../ui/describe.js';
 import { renderLibrary } from './library.js';
 import {
@@ -33,9 +35,21 @@ export function render() {
     $('#drop').classList.toggle('small', !!I.file);
     $('#drop-error').textContent = I.error;
     $('#inspect-body').hidden = !I.file;
-    if (I.file) renderView('inspect');
+    if (I.file) { renderCompare(); renderView('inspect'); }
   }
 }
+// Measured data against the opened file's steps (only for an .ndax).
+function renderCompare() {
+  const el = $('#compare');
+  el.hidden = !I.runs;
+  if (!I.runs) return;
+  if (I.compareFor?.[0] !== I.runs || I.compareFor[1] !== I.sim) {
+    I.compare = compareRuns(I.file, I.runs, I.sim);
+    I.compareFor = [I.runs, I.sim];
+  }
+  setHtml(el, compareHtml(I.compare, I.planDiff));
+}
+
 // Re-render after the current event, keeping focus and caret.
 export const rerender = () => setTimeout(() => preserveEdit(render));
 

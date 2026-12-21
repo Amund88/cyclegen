@@ -3,6 +3,7 @@
 import { inferStart, cloneProtocol } from '../core/protocol.js';
 import { lint, cellMismatch } from '../core/lint.js';
 import { simulate } from '../core/simulate.js';
+import { readNdax } from '../neware/ndax.js';
 import { readNeware, fileToProtocol, exportFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../neware/format.js';
 import {
   state, B, simCell, snapshotKey, simOptions,
@@ -10,7 +11,14 @@ import {
 import { toast } from './dom.js';
 import { replaceProtocol } from './edits.js';
 
+// then(text, name, runs): runs only for an .ndax (the step file as run plus the measured data).
 export function readFile(file, then) {
+  if (/\.ndax$/i.test(file.name)) {
+    file.arrayBuffer().then(readNdax)
+      .then(({ stepXml, runs }) => then(stepXml, file.name, runs))
+      .catch((err) => toast(`${file.name}: ${err.message}`, 'error'));
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
     // BTS writes GB2312; other tools (and this one, before it wrote ASCII only) write UTF-8
@@ -36,7 +44,7 @@ function download(text, name) {
 export function importToBuild(text, name) {
   try {
     const file = readNeware(text);
-    const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.xml$/i, ''));
+    const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.(xml|ndax)$/i, ''));
     p.start = inferStart(p, state.cell.initialSoc);
     replaceProtocol(p);
     const msg = `Imported ${p.steps.length} step${p.steps.length === 1 ? '' : 's'}; currents converted at ${state.cell.capacityAh} Ah; starts at ${p.start.empty ? '0 V' : `${Math.round(p.start.soc * 100)} % SOC`} (change under Start).`;

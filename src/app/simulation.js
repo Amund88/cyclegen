@@ -68,24 +68,26 @@ export function reinterpretInspect() {
   const start = I.protocol?.start;
   // Re-reading gives the steps new ids: keep the selection by position.
   const selected = (I.protocol?.steps ?? []).map((s, i) => (I.selected.has(s.id) ? i : -1)).filter((i) => i >= 0);
-  I.protocol = fileToProtocol(I.file, I.cell.capacityAh, I.fileName.replace(/\.xml$/i, ''));
+  I.protocol = fileToProtocol(I.file, I.cell.capacityAh, I.fileName.replace(/\.(xml|ndax)$/i, ''));
   I.protocol.start = start ?? inferStart(I.protocol, I.cell.initialSoc);
   I.selected = new Set(selected.map((i) => I.protocol.steps[i]?.id).filter(Boolean));
   simulateInspect();
 }
 
-export function openFileText(text, name) {
+export function openFileText(text, name, runs = null) {
   try {
     const file = readNeware(text);
     I.file = file;
     I.fileName = name;
+    I.runs = runs; // measured step runs, from an .ndax
+    I.planDiff = null;
     I.error = '';
     I.selected = new Set();
     I.detailPass = 1;
     // The Inspect cell starts as a copy of the Build cell, then stays the opened files' own.
     if (!I.cell) I.cell = { ...state.cell };
     I.restartAfterEnd = false;
-    I.protocol = fileToProtocol(file, I.cell.capacityAh, name.replace(/\.xml$/i, ''));
+    I.protocol = fileToProtocol(file, I.cell.capacityAh, name.replace(/\.(xml|ndax)$/i, ''));
     I.protocol.start = inferStart(I.protocol, I.cell.initialSoc);
     I.startGuessed = true;
     charts.inspect.run.fitNextRun(); // a different file: don't keep the old zoom

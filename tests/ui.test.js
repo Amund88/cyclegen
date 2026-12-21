@@ -56,6 +56,23 @@ describe('app', () => {
     if (before) B.protocol.fileMeta = before; else delete B.protocol.fileMeta;
   });
 
+  it('Inspect shows measured data next to the step file, and compares it with Build', async () => {
+    const { state } = app.state;
+    state.tab = 'inspect';
+    const run = (step, code, x) => ({ step, code, points: 5, duration: 60, timed: true, capAh: 0, vStart: 3.2, vEnd: 3.2, vMin: 3.2, vMax: 3.2, iMedian: 0, iAbsMax: 0, iEnd: 0, ...x });
+    app.sim.openFileText(file(), 'd.ndax', [run(2, 1), run(9, 4)]);
+    await tick();
+    const el = document.querySelector('#compare');
+    expect(el.hidden).toBe(false);
+    expect(el.textContent).toMatch(/The order differs/);
+    el.querySelector('#btn-plan').click();
+    await tick();
+    expect(el.textContent).toMatch(/plan → tester's file|match the plan|The plan/);
+    app.sim.openFileText(file(), 'f.xml');
+    await tick();
+    expect(el.hidden).toBe(true);
+  });
+
   it('Inspect shows kept Aux settings, the start step and the mid-file End', async () => {
     const { state, I } = app.state;
     state.tab = 'inspect';

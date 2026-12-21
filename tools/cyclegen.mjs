@@ -11,6 +11,8 @@
 //   export  <spec.json> [-o dir] [--force]   write the Neware .xml file(s); refuses on errors
 //   inspect <file.xml> --capacity <Ah> [--chemistry X] [-o spec.json]
 //                              read a step file: report + a spec that exports it back unchanged
+//   compare <data.ndax> [plan.json|plan.xml]   did the tester do what its step file says, and is
+//                              that step file the plan? (--json; --capacity Ah adds simulated times)
 //   formation [--capacity Ah] [--chemistry X] [--set key=value …] [-o spec.json]
 //                              the app's formation builder (see FORMATION_DEFAULTS)
 //   example <name> --capacity Ah [--chemistry X] [-o spec.json]   formationCycling | cycleLife | …
@@ -20,14 +22,17 @@
 //   --capacity <Ah> (required)  --chemistry NMC|NCA|LFP|LCO|LTO  --vmax <V>  --vmin <V>
 // Run options: --restart-after-end (simulate past a mid-file End), --ignore-safety
 //   (keep running after a safety trip), --full | --compressed (plot time axis).
-// Exit codes: 0 ok · 1 bad input · 2 check found errors · 3 export refused.
+// Exit codes: 0 ok · 1 bad input · 2 check found errors, or compare found differences · 3 export refused.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { specToProtocol, protocolToSpec, SpecError } from '../src/agent/spec.js';
 import { analyze, reportText } from '../src/agent/report.js';
 import { plotSvg, reportHtml } from '../src/agent/plot.js';
-import { readNeware, fileToProtocol, exportFiles, describeKeep, isBts8, BTS8_NO_EXPORT } from '../src/neware/format.js';
+import { readNeware, fileToProtocol, exportFiles, protocolAsFile, describeKeep, isBts8, BTS8_NO_EXPORT } from '../src/neware/format.js';
+import { readNdax } from '../src/neware/ndax.js';
+import { compareRuns, comparePlans } from '../src/core/compare.js';
+import { compareText } from '../src/ui/compare.js';
 import { inferStart } from '../src/core/protocol.js';
 import { defaultCell, CHEMISTRIES } from '../src/core/cell.js';
 import { buildFormation, EXAMPLES, FORMATION_DEFAULTS } from '../src/core/examples.js';
@@ -191,6 +196,38 @@ const commands = {
     }
   },
 
+  async compare() {
+    const [data, plan] = pos;
+    if (!data || path.extname(data).toLowerCase() !== '.ndax') fail('compare takes measured data (.ndax), and optionally the planned protocol (.json or .xml).');
+    if (!fs.existsSync(data)) fail(`No such file: ${data}`);
+    let file;
+    let runs;
+    try {
+      const d = await readNdax(fs.readFileSync(data));
+      runs = d.runs;
+      file = readNeware(d.stepXml);
+    } catch (err) { fail(`${data}: ${err.message}`); }
+    let sim = null;
+    if (flags.capacity != null) {
+      const cell = cellFromFlags({ required: true });
+      const p = fileToProtocol(file, cell.capacityAh);
+      p.start = inferStart(p, cell.initialSoc);
+      sim = analyze(p, cell, { mode: 'inspect', file }).sim;
+    }
+    let planDiff = null;
+    if (plan) {
+      if (!fs.existsSync(plan)) fail(`No such file: ${plan}`);
+      if (path.extname(plan).toLowerCase() === '.xml') {
+        try { planDiff = comparePlans(readNeware(decode(fs.readFileSync(plan))), file); } catch (err) { fail(`Not a readable Neware step file: ${err.message}`); }
+      } else { const l = load(plan); planDiff = comparePlans(protocolAsFile(l.protocol, l.cell), file); }
+    }
+    const c = compareRuns(file, runs, sim);
+    const differs = [...c.findings, ...(planDiff ?? [])].some((x) => x.severity !== 'info');
+    if (flags.json) out(JSON.stringify({ ok: !differs, fileWarnings: file.warnings, ...c, ...(planDiff ? { planDifferences: planDiff } : {}) }, null, 1));
+    else { for (const w of file.warnings) out(`File: ${w}`); out(compareText(c, planDiff)); }
+    process.exitCode = differs ? 2 : 0;
+  },
+
   formation() {
     const cell = cellFromFlags({ required: true });
     const opts = {};
@@ -227,4 +264,4 @@ if (!commands[cmd]) {
   commands.help();
   process.exit(cmd ? 1 : 0);
 }
-commands[cmd]();
+await commands[cmd]();

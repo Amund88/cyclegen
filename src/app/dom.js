@@ -128,7 +128,7 @@ export function buildLayout(root) {
     </div>
     <div class="actions" id="actions-inspect" hidden>
       <button class="btn" id="btn-sample">Buggy example</button>
-      <button class="btn" id="btn-open">Open XML</button>
+      <button class="btn" id="btn-open">Open file</button>
       <button class="btn primary" id="btn-to-build" disabled>Edit in Build</button>
     </div>
   </header>
@@ -153,13 +153,13 @@ export function buildLayout(root) {
     <section id="view-build"><div class="formpanel" id="formpanel" hidden></div>${viewHtml('build')}</section>
     <section id="view-inspect" hidden>
       <div class="drop" id="drop">
-        <div><b>Drop a Neware step file (.xml) here</b> or <button class="link" id="btn-open2">open one</button>.</div>
+        <div><b>Drop a Neware step file (.xml) or test data (.ndax) here</b> or <button class="link" id="btn-open2">open one</button>.</div>
         <div class="faint">Read in the browser; nothing is uploaded. Currents are converted to C with the capacity above.</div>
         <div class="bad" id="drop-error"></div>
       </div>
-      <div id="inspect-body" hidden>${viewHtml('inspect')}</div>
+      <div id="inspect-body" hidden><section class="cmp" id="compare" hidden></section>${viewHtml('inspect')}</div>
     </section>
   </main>
-  <input type="file" id="file" accept=".xml,text/xml,application/xml" hidden>
+  <input type="file" id="file" accept=".xml,.ndax,text/xml,application/xml,application/zip,application/octet-stream" hidden>
   <div class="toast" id="toast" hidden></div>`;
 }

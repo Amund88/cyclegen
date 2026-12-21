@@ -54,6 +54,13 @@ npm run build
   the step ran, how long it took and **what ended it** (cutoff voltage, stop current, time limit, safety trip…).
 - Click a note to jump to the step and the moment it goes wrong. **Edit in Build** copies the file into Build.
 
+**Measured data** (`.ndax`, BTS 8): open the data file in Inspect and it is compared with the step file stored inside
+it: how many of the planned step runs were done and in the right order, set against measured current, what ended each
+step, limits that were passed or never reached, safety limits exceeded, first and last capacity per step. **Compare
+with the Build protocol** checks that the step file on the tester is the one you planned, value by value. Limits: what
+ended a step is judged from its last values; only the three-table `.ndax` layout (ndc version 11 and 14) is read; the
+older `.nda` is not. The binary layout follows [NewareNDA](https://github.com/Solid-Energy-Systems/NewareNDA)'s reader.
+
 **Formation** (Load example → Formation…): wetting rest, optional precharge from 0 V (lower voltage protection
 off only until the cell is precharged), initial charge, formation CC-CV, aging for N days at a chosen SOC,
 optional **degassing**, capacity check cycles and a storage SOC. Steps get labels (Wetting, Aging, …) that show
@@ -88,6 +95,7 @@ node tools/cyclegen.mjs check  protocols/formation.json        # report: test ti
 node tools/cyclegen.mjs plot   protocols/formation.json        # formation.html: V/I plot, checks, step table
 node tools/cyclegen.mjs export protocols/formation.json -o out # Neware .xml; refused while the check has errors
 node tools/cyclegen.mjs inspect some_file.xml --capacity 3     # explain a file + a spec that exports it back unchanged
+node tools/cyclegen.mjs compare data.ndax protocols/formation.json   # did the tester do what was planned?
 ```
 
 The input is a **protocol spec** (JSON): the cell (capacity required), steps with friendly values (`"C/3"`, `"1.5A"`,
@@ -214,15 +222,17 @@ been opened in a real BTS 8 yet. What differs from version 15, seen in two publi
   Voltage (0.1 mV) and time (ms) are unchanged, also confirmed against the data.
 - Capacity is read as mA·s, i.e. 1000 times coarser than in version 15, like the current. This is **inferred**: no
   step in those files stops on capacity. The one capacity protection there reads as exactly 58 Ah, next to a 115 A
-  current limit. A file with a capacity limit on a step gets a warning.
+  current limit. A file with a capacity limit on a step gets a warning. Opening the data of a test that stopped on
+  capacity settles it: the comparison shows measured against set.
+- Current protection is signed: the upper limit guards charge, a negative lower limit guards discharge.
 - `Whole_Prt` holds file-level protection and recording. It is used where a step has none of its own; where the two
-  differ, the step's own limit is used and a warning says so.
+  differ, or a step sets only some of its limits, the step's own limits are used first and a warning says so.
 
 ## Layout
 
 ```
 src/core/      cell model, protocol model, simulator, checks, examples (no DOM)
-src/neware/    Neware XML read/write
+src/neware/    Neware XML read/write, .ndax data reading
 src/ui/        step table, time chart (SVG), labels
 src/app/       the app: state + persistence, render, edits + undo, simulation, files, events
 src/main.js    entry point: layout, charts, boot
