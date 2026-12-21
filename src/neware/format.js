@@ -405,6 +405,24 @@ const protectOf = (main, selected) => ({
   aUpper: selected(main?.Curr?.Upper),
   aLower: selected(main?.Curr?.Lower),
 });
+// Set fields of Whole_Prt that are not used here, as paths ("Protect/Aux/Temp/Upper").
+function unmodelledWhole(whole, selected) {
+  const used = ['Protect/Main/Volt/Upper', 'Protect/Main/Volt/Lower', 'Protect/Main/Curr/Upper', 'Record/Main/Time', 'Record/Main/Volt', 'Record/Main/Curr'];
+  const out = [];
+  const walk = (o, path) => {
+    if (Array.isArray(o)) { o.forEach((x) => walk(x, path)); return; }
+    if (o == null || typeof o !== 'object') { if (path && o != null && String(o).trim() !== '') out.push(path); return; }
+    if ('@_Value' in o || '@_Is_Select' in o) {
+      if (String(o['@_Is_Select'] ?? '1') === '0' || used.includes(path)) return;
+      if (path === 'Protect/Main/Curr/Lower' && selected(o) < 0) return; // the discharge limit
+      out.push(path);
+      return;
+    }
+    for (const [k, v] of Object.entries(o)) if (k !== '#text' && !k.startsWith('@_')) walk(v, path ? `${path}/${k}` : k);
+  };
+  walk(whole, '');
+  return [...new Set(out)];
+}
 const recordOf = (main, selected) => ({ time: selected(main?.Time), volt: selected(main?.Volt), curr: selected(main?.Curr) });
 
 // XML string -> file description in SI units (A, V, s, Ah), independent of cell capacity.
@@ -449,11 +467,7 @@ export function readNeware(xmlText) {
   const wholeProtect = protectOf(whole.Protect?.Main, selected);
   const wholeRecord = recordOf(whole.Record?.Main, selected);
   const fileNames = extras.names.filter((nm) => !(bts8 && nm === 'Whole_Prt'));
-  if (bts8) {
-    if (wholeProtect.aLower != null) fileNames.push('Whole_Prt lower current limit');
-    if (selected(whole.Protect?.Main?.Cap?.Upper) != null) fileNames.push('Whole_Prt capacity limit');
-    if (['Protect', 'Record'].some((k) => whole[k]?.Aux && typeof whole[k].Aux === 'object')) fileNames.push('Whole_Prt auxiliary-channel limits, e.g. temperature');
-  }
+  if (bts8) fileNames.push(...unmodelledWhole(whole, selected).map((p) => `Whole_Prt/${p}`));
   if (fileNames.length) warnings.push(`File-level settings this app doesn't model (${[...new Set(fileNames)].join(', ')}) — ${bts8 ? 'not checked.' : 'not checked; kept on export.'}`);
 
   const keys = Object.keys(config.Step_Info).filter((k) => /^Step\d+$/.test(k));
@@ -483,8 +497,15 @@ export function readNeware(xmlText) {
     }
     const pm = n.Protect?.Main ?? {};
     const own = protectOf(pm, selected);
-    const protect = Object.fromEntries(Object.keys(own).map((k) => [k, own[k] ?? wholeProtect[k]]));
-    if (Object.keys(own).some((k) => own[k] != null && wholeProtect[k] != null && own[k] !== wholeProtect[k])) differs.push(idx + 1);
+    // Switched off on the step itself (Is_Select="0") is off, whatever the file level says.
+    const off = protectOf(pm, (x) => (x && typeof x === 'object' && String(x['@_Is_Select']) === '0' ? 1 : null));
+    const protect = Object.fromEntries(Object.keys(own).map((k) => [k, own[k] ?? (off[k] ? null : wholeProtect[k])]));
+    // Any step whose own limits are set but not the same set as the file-level ones.
+    if (Object.keys(own).some((k) => own[k] != null || off[k]) && Object.keys(own).some((k) => wholeProtect[k] != null && own[k] !== wholeProtect[k])) differs.push(idx + 1);
+    // BTS 8 current limits are signed: Upper for charge, a negative Lower for discharge.
+    // The model has one magnitude per step, so a discharge step gets the discharge one.
+    const signedLower = bts8 && protect.aLower < 0;
+    if (signedLower && STEP_TYPES[type].kind === 'dchg') protect.aUpper = -protect.aLower;
     const ownRecord = recordOf(n.Record?.Main, selected);
     const record = Object.values(ownRecord).some((v) => v != null) ? ownRecord : wholeRecord;
 
@@ -504,7 +525,7 @@ export function readNeware(xmlText) {
       if (Object.keys(rec).length || Object.keys(prot).length) keep.endRaw = { record: rec, protect: prot };
     }
     const kProt = pick({
-      CurrLower: own.aLower,
+      CurrLower: signedLower ? null : own.aLower,
       CapUpper: selected(pm.Cap?.Upper),
       BgfsTime: selected(pm.Bgfs?.Time),
       BgfsVolt: selected(pm.Bgfs?.Volt),
@@ -561,9 +582,7 @@ export function readNeware(xmlText) {
   });
 
   if (!steps.length) throw new Error('The file has no steps.');
-  if (differs.length) warnings.push(`Step${differs.length > 1 ? 's' : ''} ${differs.join(', ')}: safety limits differ from the file-level ones (Whole_Prt). The step's own are used here; check in BTS which apply.`);
-  const capAt = steps.filter((s) => s.rawLimit.Cap != null).map((s) => s.index + 1);
-  if (units === UNITS_SCALE1 && capAt.length) warnings.push(`Step${capAt.length > 1 ? 's' : ''} ${capAt.join(', ')}: capacity limits are read as mA·s, which is inferred and not confirmed for BTS 8 — compare them with BTS.`);
+  if (differs.length) warnings.push(`Step${differs.length > 1 ? 's' : ''} ${differs.join(', ')}: safety limits differ from the file-level ones (Whole_Prt). The step's own are used here, and the file-level ones where the step says nothing; check in BTS which apply.`);
   if (steps[steps.length - 1].type !== 'End') warnings.push('File does not end with an End step.');
   if (meta.startStep !== 1 && !(meta.startStep >= 1 && meta.startStep <= steps.length)) {
     warnings.push(`Head_Info Start_Step is ${hv('Start_Step')}, which is not a step of this file.`);
@@ -588,6 +607,10 @@ export function readNeware(xmlText) {
   for (const [what, at] of kinds) warnings.push(`Step${at.length > 1 ? 's' : ''} ${at.join(', ')}: ${what} — ${keptText}.`);
   return { meta, steps, warnings };
 }
+
+// A protocol as readNeware would see its exported file, for comparing plans. Works for a
+// protocol opened from BTS 8 too: nothing is written to disk.
+export const protocolAsFile = (protocol, cell) => readNeware(writeNeware({ ...protocol, fileMeta: undefined }, cell));
 
 const sameSafety = (a, b) => a.vUpper === b.vUpper && a.vLower === b.vLower && a.aUpper === b.aUpper;
 const sameRecord = (a = {}, b = {}) => a.time === b.time && a.volt === b.volt && a.curr === b.curr;

@@ -3,7 +3,7 @@
 // Every issue: { severity: 'error'|'warn'|'info', code, message, stepIndex?, t? }
 
 import { STEP_TYPES, isCharge, isCurrentStep, usesCV, loopSpans, codeName } from './protocol.js';
-import { fmtDuration, fmtRate, fmtVolt, toAscii } from './format.js';
+import { fmtAmps, fmtDuration, fmtRate, fmtVolt, toAscii } from './format.js';
 import { describeKeep, isBts8 } from '../neware/format.js';
 import { CHEMISTRIES } from './cell.js';
 
@@ -25,6 +25,8 @@ export function lint(protocol, cell, sim) {
     return issues;
   }
 
+  const exported = !isBts8(protocol.fileMeta); // a BTS 8 file is never written
+
   // ---- per-step parameters ----
   steps.forEach((s, i) => {
     const at = { stepIndex: i };
@@ -39,8 +41,10 @@ export function lint(protocol, cell, sim) {
       if (usesCV(s.type) && !Number.isFinite(s.volt)) add('error', 'no-volt', `${label(i)}: hold voltage is required.`, at);
 
       // The file holds whole µA: anything smaller is written as 0.
-      for (const [key, what] of [['rate', 'current'], ['stopRate', 'stop current']]) {
-        if (s[key] > 0 && Math.round(s[key] * cell.capacityAh * 1e6) < 1) add('error', 'current-zero', `${label(i)}: ${what} ${fmtRate(s[key])} is below the file's 1 µA resolution and is written as 0.`, at);
+      if (exported) for (const [key, what] of [['rate', 'current'], ['stopRate', 'stop current']]) {
+        const uA = s[key] * cell.capacityAh * 1e6;
+        if (Math.round(uA) >= 1 && Math.abs(Math.round(uA) - uA) > 0.05 * uA) add('warn', 'current-rounded', `${label(i)}: ${what} ${fmtAmps(uA / 1e6)} is written as ${Math.round(uA)} µA, the file's nearest whole µA.`, at);
+        if (uA > 0 && Math.round(uA) < 1) add('error', 'current-zero', `${label(i)}: ${what} ${fmtRate(s[key])} is below the file's 1 µA resolution and is written as 0.`, at);
       }
 
       const maxC = chg ? cell.maxChargeC : cell.maxDischargeC;
@@ -150,8 +154,13 @@ export function lint(protocol, cell, sim) {
 
   // A file read with another Scale: the reader assumed 1000, and so does every value written.
   const fm = protocol.fileMeta ?? {};
-  if (isBts8(fm)) add('info', 'bts8-file', 'Opened from a BTS 8 step file: it can be viewed, edited and simulated here, but not exported.');
-  else if (fm.scale != null && String(fm.scale) !== '1000') {
+  if (isBts8(fm)) {
+    add('info', 'bts8-file', 'Opened from a BTS 8 step file: it can be viewed, edited and simulated here, but not exported.');
+    const scale = Number(fm.scale);
+    if (scale !== 1 && scale !== 1000) add('warn', 'file-scale', `The BTS 8 file declares Head_Info Scale ${fm.scale}, which this app doesn't know: currents and capacities may be off by a factor.`);
+    const capAt = steps.map((s, i) => (s.cap > 0 ? i + 1 : 0)).filter(Boolean);
+    if (scale === 1 && capAt.length) add('warn', 'bts8-cap', `Step${capAt.length > 1 ? 's' : ''} ${capAt.join(', ')}: BTS 8 capacity limits are read as mA·s, which is inferred and not confirmed — compare them with BTS.`);
+  } else if (fm.scale != null && String(fm.scale) !== '1000') {
     add('warn', 'file-scale', `The file declares Head_Info Scale ${fm.scale}; values were read and are written assuming Scale 1000, so currents, voltages and times may be off by a factor. The exported file keeps Scale ${fm.scale}.`);
   }
 
@@ -227,6 +236,7 @@ export function lint(protocol, cell, sim) {
   const rec = protocol.record ?? {};
   if (rec.time > 0 && Math.round(rec.time * 1e3) < 1) add('error', 'record-zero', `Record time ${recTime(rec.time)} is below 1 ms and is written as 0 — no time-based recording.`);
   if (rec.volt > 0 && Math.round(rec.volt * 1e4) < 1) add('error', 'record-zero', `Record voltage step ${rec.volt} V is below the file's 0.1 mV resolution and is written as 0 — no voltage-based recording.`);
+  if (exported && rec.curr > 0 && Math.round(rec.curr * cell.capacityAh * 1e6) < 1) add('error', 'record-zero', `Record current step ${fmtAmps(rec.curr * cell.capacityAh)} is below the file's 1 µA resolution and is written as 0 — no current-based recording.`);
   if (rec.time > 600) add('info', 'record-sparse', `Recording only every ${recTime(rec.time)}${rec.volt > 0 ? ' (or on voltage change)' : ''}: shorter steps get few or no points.`);
 
   // The file is written as ASCII (see toAscii): accents are dropped, other scripts become

@@ -34,7 +34,6 @@ describe('BTS 8 step files', () => {
     expect(f.steps[2].si.capAh).toBeCloseTo(0.0025, 12); // 9000 mA*s
     expect(f.steps[3].si).toMatchObject({ startStep: 2, count: 3 });
     expect(f.warnings.join(' ')).not.toMatch(/Scale/);
-    expect(f.warnings.join(' ')).toMatch(/capacity limits are read as mA·s/);
   });
 
   it('checks and simulates without false errors, and runs the loop 3 times', () => {
@@ -49,7 +48,7 @@ describe('BTS 8 step files', () => {
     expect(f.steps[1].protect).toMatchObject({ vUpper: 4.26, vLower: 2.4, aUpper: 0.0075 });
     expect(f.steps[1].record.time).toBe(2);
     expect(f.steps[2].record.time).toBe(5);
-    expect(f.warnings.join(' ')).toMatch(/lower current limit.*auxiliary-channel/);
+    expect(f.warnings.join(' ')).toMatch(/Whole_Prt\/Protect\/Aux\/Temp\/Upper/);
   });
 
   it('a step\'s own limits win over the file-level ones, with a warning', () => {
@@ -58,6 +57,41 @@ describe('BTS 8 step files', () => {
     const f = readNeware(file({ steps }));
     expect(f.steps[0].protect).toMatchObject({ vUpper: 4.26, vLower: 0.1 });
     expect(f.warnings.join(' ')).toMatch(/Step 1: safety limits differ/);
+  });
+
+  it('names every file-level setting it does not use', () => {
+    const w = readNeware(file({ whole: `${WHOLE}<Protect2 Value="1" /><Limit><Main><Volt Value="1" /></Main></Limit>` })).warnings.join(' ');
+    expect(w).toMatch(/Whole_Prt\/Protect2/);
+    expect(w).toMatch(/Whole_Prt\/Limit\/Main\/Volt/);
+  });
+
+  it('a limit switched off on the step stays off; a partly set step gets the warning', () => {
+    const steps = [...STEPS];
+    steps[0] = step(1, 4, `${limit('<Time Value="90000" />')}<Protect><Main><Volt><Upper Value="42600" /><Lower Is_Select="0" Value="0" /></Volt></Main></Protect>`);
+    const f = readNeware(file({ steps }));
+    expect(f.steps[0].protect.vLower).toBeNull();
+    expect(f.warnings.join(' ')).toMatch(/Step 1: safety limits differ/);
+  });
+
+  it('current limits are signed: the negative lower one guards discharge', () => {
+    const whole = (hi, lo) => `<Protect><Main><Volt><Upper Value="42600" /><Lower Value="24000" /></Volt><Curr><Upper Value="${hi}" /><Lower Value="${lo}" /></Curr></Main></Protect>`;
+    const codes = (hi, lo) => {
+      const steps = [step(1, 2, limit('<Curr Value="5" /><Stop_Volt Value="25000" />')), step(2, 6)];
+      const p = fileToProtocol(readNeware(file({ whole: whole(hi, lo), steps })), 0.005);
+      return analyze(p, { ...cell, capacityAh: 0.005 }, { mode: 'inspect' }).issues.map((i) => i.code);
+    };
+    expect(codes(3, -7)).not.toContain('safety-at-target');
+    expect(codes(7, -3)).toContain('safety-at-target');
+  });
+
+  it('keeps the unit warnings after a trip through a spec', () => {
+    const again = (scale) => {
+      const p = fileToProtocol(readNeware(file({ scale })), cell.capacityAh);
+      const back = specToProtocol(JSON.parse(JSON.stringify(protocolToSpec(p, cell))));
+      return analyze(back.protocol, back.cell).issues.map((i) => i.code);
+    };
+    expect(again(1)).toContain('bts8-cap');
+    expect(again(10)).toContain('file-scale');
   });
 
   it('Is_Select="0" is still off, and Scale 1000 still means µA', () => {

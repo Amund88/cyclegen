@@ -26,6 +26,13 @@ describe('lint: static checks', () => {
     expect(writeNeware(p(0.01), small)).toContain('<Stop_Curr Is_Select="1" Value="20" />');
   });
 
+  it('a current changed noticeably by whole-µA rounding is a warning', () => {
+    const tiny = { ...cell, capacityAh: 0.0001 };
+    const p = proto([makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.014 })]);
+    expect(codes(lint(p, tiny, null), 'warn')).toContain('current-rounded');
+    expect(codes(lint({ ...p, fileMeta: { version: '17', scale: '1' } }, tiny, null))).not.toContain('current-rounded');
+  });
+
   it('safety limit only a few mV above the charge voltage', () => {
     const p = proto([makeStep('CCCV_Chg', { rate: 0.5, volt: 4.2, stopRate: 0.05 })], { vUpper: 4.21, vLower: 2.4 });
     expect(codes(check(p), 'warn')).toContain('safety-tight');
