@@ -170,6 +170,7 @@ export const actions = {
   deleteSelection() {
     if (!B.selected.size) return;
     const idx = selectedIndices();
+    const n = B.protocol.steps.length;
     commit((p) => {
       // A loop whose start is deleted moves to the next surviving step in its block;
       // a loop whose whole block is deleted goes too (inner loops come first, so an
@@ -185,6 +186,9 @@ export const actions = {
     });
     const next = B.protocol.steps[Math.min(idx[0], B.protocol.steps.length - 1)];
     selectIds(next ? [next.id] : []);
+    // Undo can be a long scroll away on a phone. It only takes back this delete, not a later edit.
+    const { version } = B;
+    toast(`Deleted ${n - B.protocol.steps.length === 1 ? `step ${idx[0] + 1}` : `${n - B.protocol.steps.length} steps`}.`, '', { label: 'Undo', run: () => { if (B.version === version) actions.undo(); } });
   },
   duplicateSelection() {
     const idx = selectedIndices();

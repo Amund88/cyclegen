@@ -103,6 +103,7 @@ function wireCellRow() {
 }
 
 // Clicks, changes and focus inside the Build and Inspect views (delegated).
+let lastDelete = -Infinity;
 function wireView(v) {
   const root = v === 'build' ? $('#view-build') : $('#inspect-body');
   root.addEventListener('click', (e) => {
@@ -133,7 +134,8 @@ function wireView(v) {
         if (act.dataset.act === 'down') actions.move(id, 1);
         if (act.dataset.act === 'safety') { actions.toggleSafety(id); return; }
         if (act.dataset.act === 'dup') { selectIds([id]); actions.duplicateSelection(); }
-        if (act.dataset.act === 'del') { selectIds([id]); actions.deleteSelection(); }
+        // a double tap must not delete the next step too, which has moved under the finger
+        if (act.dataset.act === 'del' && !(e.timeStamp - lastDelete < 500)) { lastDelete = e.timeStamp; selectIds([id]); actions.deleteSelection(); }
         return;
       }
       if (t.closest('#btn-wrap')) {
@@ -143,7 +145,19 @@ function wireView(v) {
         return;
       }
       const bulk = t.closest('[data-bulk]');
-      if (bulk) { if (bulk.dataset.bulk === 'dup') actions.duplicateSelection(); else actions.deleteSelection(); return; }
+      if (bulk) {
+        const what = bulk.dataset.bulk;
+        if (what === 'dup') actions.duplicateSelection();
+        if (what === 'del') actions.deleteSelection();
+        if (what === 'none') actions.select(null);
+        if (what === 'next') { // extend the selection by one step (a phone has no Shift key)
+          const idx = selectedIndices();
+          selectIds(B.protocol.steps.slice(idx[0], idx[idx.length - 1] + 2).map((s) => s.id));
+          rerender();
+        }
+        if (what === 'undo') actions.undo();
+        return;
+      }
       if (t.closest('#btn-undo')) { actions.undo(); return; }
       if (t.closest('#btn-redo')) { actions.redo(); return; }
     }

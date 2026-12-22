@@ -70,7 +70,7 @@ in the table and on the time axis; labels are not part of the Neware file.
 optional charge pulse. These are ordinary CC steps with a time limit; the pulses and the rests right after them record
 every 0.1 s (adjustable, check what your tester can do) while the rest of the test records at the normal interval.
 
-**Safety limits per step.** The Safety button on a row opens that step's lower, upper and current limits. They start as
+**Safety limits per step.** The shield button on a row (Safety on a phone) opens that step's lower, upper and current limits. They start as
 the protocol's; once one is changed the step keeps its own set, until it is equal to the protocol's again.
 
 **Another voltage window.** Changing the chemistry or the window offers to move the voltages and safety limits that

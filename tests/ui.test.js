@@ -584,4 +584,33 @@ describe('app', () => {
       expect(document.querySelector(`#f-${id}-vLower`).value).toBe('2.40');
     });
   });
+
+  it('a double tap on × deletes one step, and the message can undo it', async () => {
+    const { B } = app.state;
+    app.edits.replaceProtocol({ ...B.protocol, steps: ['x1', 'x2', 'x3'].map((id) => ({ id, type: 'Rest', time: 60 })) });
+    await tick();
+    const ids = () => B.protocol.steps.map((s) => s.id);
+    document.querySelector('#a-x1-del').click();
+    await tick(50);
+    document.querySelector('#a-x2-del').click();
+    expect(ids()).toEqual(['x2', 'x3']);
+    expect(toastText()).toMatch(/^Deleted step 1\./);
+    const undo = document.querySelector('#toast button');
+    undo.click();
+    expect(ids()).toEqual(['x1', 'x2', 'x3']);
+    undo.click(); // an old message doesn't undo anything else
+    expect(ids()).toEqual(['x1', 'x2', 'x3']);
+  });
+
+  it('selects several steps without a keyboard', async () => {
+    const { B } = app.state;
+    app.edits.actions.select('x1');
+    const tap = async (what) => { document.querySelector(`[data-bulk="${what}"]`).click(); await tick(); };
+    await tap('next');
+    expect([...B.selected]).toEqual(['x1', 'x2']);
+    document.querySelector('#btn-wrap').click();
+    expect(B.protocol.steps.map((s) => s.type)).toEqual(['Rest', 'Rest', 'Cycle', 'Rest']);
+    await tap('none');
+    expect(B.selected.size).toBe(0);
+  });
 });

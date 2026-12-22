@@ -145,7 +145,7 @@ export class TimeChart {
   }
 
   geom() {
-    const W = Math.max(320, this.width || this.el.clientWidth || 800);
+    const W = Math.max(280, this.width || this.el.clientWidth || 800);
     const { vH, cH } = this.opts;
     // room for loop brackets above the plot in the compressed view
     const levels = this.data?.sim?.loops?.length ? Math.max(...this.data.sim.loops.map((l) => l.depth)) + 1 : 0;

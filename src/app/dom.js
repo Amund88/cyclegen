@@ -9,9 +9,17 @@ export const $ = (sel) => document.querySelector(sel);
 // The two charts per view ({ run, detail }), created in main.js.
 export const charts = {};
 
-export function toast(msg, kind = '') {
+// `action`: { label, run } adds a button (Undo after a delete).
+export function toast(msg, kind = '', action = null) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'link';
+    b.textContent = action.label;
+    b.addEventListener('click', action.run);
+    t.append(' ', b);
+  }
   t.className = `toast ${kind}`;
   t.hidden = false;
   clearTimeout(toast.timer);
@@ -67,7 +75,22 @@ export function ask(message, value = '', okLabel = 'OK') {
 }
 
 // Re-render without losing the user's place: focus, caret and any half-typed value.
+// On a phone a redraw also keeps what was pressed under the finger: cards open, close and move,
+// and a second tap must not land on something else.
+export const PHONE = '(max-width: 700px), (max-height: 500px) and (pointer: coarse)'; // as in style.css
+const isPhone = () => !!globalThis.matchMedia?.(PHONE).matches;
 export function preserveEdit(fn) {
+  const at = () => {
+    const n = document.getElementById(pressedId ?? '') ?? (document.activeElement?.closest('#view-build') ? document.activeElement : null);
+    const r = n?.getBoundingClientRect();
+    return r?.height && r.bottom > 0 && r.top < window.innerHeight ? { id: n.id, top: r.top } : null;
+  };
+  const before = isPhone() ? at() : null;
+  redraw(fn);
+  const n = before?.id && document.getElementById(before.id);
+  if (n) window.scrollBy(0, n.getBoundingClientRect().top - before.top);
+}
+function redraw(fn) {
   const a = document.activeElement;
   const id = a?.id;
   const st = a?.tagName === 'INPUT'
@@ -89,10 +112,12 @@ export function preserveEdit(fn) {
 // `released()` resolves right after the click (at most 0.6 s after the press, because a native menu
 // can swallow the release).
 let press = null;
+let pressedId = null; // the control (or the step) last pressed
 const endPress = () => { const p = press; press = null; if (p) { clearTimeout(p.timer); p.resolve(); } };
 export const released = () => press?.promise ?? Promise.resolve();
 export function wirePress() {
-  document.addEventListener('pointerdown', () => {
+  document.addEventListener('pointerdown', (e) => {
+    pressedId = e.target.closest?.('#view-build [id]')?.id ?? null;
     endPress();
     const p = {};
     p.promise = new Promise((r) => { p.resolve = r; });

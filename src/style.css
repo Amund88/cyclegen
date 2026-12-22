@@ -135,7 +135,7 @@ main { padding: 12px 24px 40px; }
 
 /* ---------- step table ---------- */
 .tablewrap { overflow-x: auto; }
-table.steps { width: 100%; min-width: 1316px; border-collapse: collapse; table-layout: fixed; }
+table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-layout: fixed; }
 .steps th {
   font-weight: 500; font-size: 12px; color: var(--muted); text-align: left;
   height: 28px; padding: 0 8px; border-bottom: 1px solid #d9d9d9; white-space: nowrap;
@@ -195,13 +195,14 @@ table.steps { width: 100%; min-width: 1316px; border-collapse: collapse; table-l
 .steps td.acts { padding: 0 6px; text-align: right; }
 @media (min-width: 701px) { .steps tr.step:hover td.acts, .steps tr.selected td.acts { position: sticky; right: 0; } } /* in reach when the table is wider than the page */
 .steps td.acts button {
-  border: 0; background: none; color: var(--faint); width: 20px; height: 22px; padding: 0;
+  border: 0; background: none; color: var(--faint); width: 16px; height: 22px; padding: 0;
   cursor: pointer; visibility: hidden; font-size: 13px;
 }
 .steps tr:hover td.acts button, .steps tr.selected td.acts button { visibility: visible; }
 .steps td.acts button:hover { color: var(--ink); }
 
-.steps td.acts button.wide { width: auto; font-size: 11.5px; padding: 0 4px; text-decoration: underline; text-decoration-color: #cfcfcf; text-underline-offset: 3px; }
+.steps td.acts button.wide svg { vertical-align: -2px; }
+.steps td.acts button.wide span, .selbar .ph, .selbar.one { display: none; }
 .steps td.saf-edit { padding-left: 26px; color: var(--muted); overflow: visible; }
 .steps td.saf-edit b { font-weight: 500; color: var(--ink-2); }
 .steps td.saf-edit label { margin-left: 14px; }
@@ -308,7 +309,7 @@ table.steps { width: 100%; min-width: 1316px; border-collapse: collapse; table-l
 @media (max-width: 1100px) {
   .charts { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
   .top { gap: 14px; padding: 0 12px; }
   /* tabs on one row, the menus and buttons on the next ones */
   .top { height: auto; flex-wrap: wrap; row-gap: 0; }
@@ -366,7 +367,7 @@ dialog.choose .ask-input { width: 100%; box-sizing: border-box; margin: 0 0 14px
 .steps .tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; font-size: 10px; line-height: 14px; vertical-align: 1px; }
 
 /* ---------- phone: each step is a card instead of a table row ---------- */
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
   /* 16px or more: iPhones zoom in on a smaller field when it is tapped */
   .box, .fld select, .actions select, .steps input.ci, .steps select.cs, #proto-name, #proto-remark { font-size: 16px; }
   .box, .fld select, .actions select, .btn { height: 34px; }
@@ -412,7 +413,28 @@ dialog.choose .ask-input { width: 100%; box-sizing: border-box; margin: 0 0 14px
   .steps tr.loop td.sim:not(.num) { display: none; }
   .steps td.acts { grid-column: 1 / -1; text-align: left; }
   .steps td.acts button { width: 40px; height: 38px; font-size: 18px; visibility: visible; }
-  .steps td.acts button.wide { width: auto; font-size: 14px; padding: 0 10px 0 0; }
+  .steps td.acts button.wide { width: auto; font-size: 14px; padding: 0 10px 0 0; text-decoration: underline; text-underline-offset: 3px; }
+  .steps td.acts button.wide svg { display: none; }
+  .steps td.acts button.wide span { display: inline; }
+  /* optional fields open after the ones in use, so a tapped field stays where it is */
+  .steps td.sim { order: 1; }
+  .steps td.unset { order: 2; }
+  .steps td.acts { order: 3; position: static !important; }
+  .steps .hint { white-space: nowrap; }
+  .steps input.ci { max-width: 100%; }
+  #view-build { overflow-anchor: none; } /* preserveEdit keeps the place itself */
+  .fld { flex-wrap: wrap; }
+  .fp-grid .box, .formpanel .box { width: 88px !important; }
+  .selbar, .selbar.one { display: flex; flex-wrap: wrap; position: sticky; top: 0; z-index: 10; height: auto; min-height: 40px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .selbar[hidden] { display: none; }
+  .selbar .ph { display: inline-flex; gap: 14px; margin-left: auto; }
+  /* room for a finger */
+  .link, .viewmode button, .check, .steps tr.add button { min-height: 34px; }
+  .link { min-width: 34px; }
+  .viewmode button { padding: 1px 12px; }
+  .check input { width: 20px; height: 20px; }
+  .status .name, .status .remark { height: 34px; }
+  .steps tr.add button { padding: 4px 6px; }
   .steps tr.note, .steps tr.saf { padding: 0 4px 8px 30px; }
   .steps tr.note td, .steps tr.saf td { display: none; border: 0 !important; }
   .steps tr.note td.note-msg, .steps tr.saf td.saf-edit { display: block; height: auto; padding: 0; }

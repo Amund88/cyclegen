@@ -156,7 +156,7 @@ export function renderTable(el, ctx) {
     <col style="width:22px"><col style="width:${gutW}px"><col style="width:28px">
     <col style="width:186px">${showLabel ? '<col style="width:132px">' : ''}<col style="width:138px"><col style="width:126px"><col style="width:136px">
     <col style="width:96px"><col style="width:84px">
-    <col style="width:62px"><col style="width:136px"><col style="min-width:130px">${editable ? '<col style="width:142px">' : ''}
+    <col style="width:62px"><col style="width:136px"><col style="min-width:130px">${editable ? '<col style="width:92px">' : ''}
   </colgroup><thead>
     <tr><th colspan="${9 + (showLabel ? 1 : 0)}" class="blank"></th><th colspan="3" class="grp">Simulated</th>${editable ? '<th class="blank"></th>' : ''}</tr>
     <tr><th></th><th></th><th class="r">#</th><th>Step</th>${showLabel ? '<th>Label</th>' : ''}<th>Current (C)</th><th>Voltage (V)</th><th>Stop current (C)</th>
@@ -175,7 +175,7 @@ export function renderTable(el, ctx) {
     const cls = ['step', sel ? 'selected' : '', s.type === 'Cycle' ? 'loop' : '', s.type === 'Pause' ? 'pause' : '', mine.length || open ? 'has-notes' : ''].join(' ');
     const lead = `<td class="stat">${worst ? glyph(worst.severity) : ''}</td><td class="gut">${bracket(i)}</td><td class="idx">${i + 1}</td>`;
     const actions = editable ? `<td class="acts">
-      ${['Cycle', 'Pause', 'End', 'Unknown'].includes(s.type) ? '' : `<button class="wide" id="a-${s.id}-safety" data-act="safety" aria-expanded="${open}" title="Safety limits of this step">Safety</button>`}<button id="a-${s.id}-up" data-act="up" title="Move up (Alt+↑)">↑</button><button id="a-${s.id}-down" data-act="down" title="Move down (Alt+↓)">↓</button><button id="a-${s.id}-dup" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button id="a-${s.id}-del" data-act="del" title="Delete (Del)">×</button></td>` : '';
+      ${['Cycle', 'Pause', 'End', 'Unknown'].includes(s.type) ? '' : `<button class="wide" id="a-${s.id}-safety" data-act="safety" aria-expanded="${open}" title="Safety limits of this step" aria-label="Safety limits of this step"><svg viewBox="0 0 12 14" width="11" height="13" aria-hidden="true"><path d="M6 1 11 2.8V7c0 3-2.2 5-5 6-2.8-1-5-3-5-6V2.8Z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>Safety</span></button>`}<button id="a-${s.id}-up" data-act="up" title="Move up (Alt+↑)">↑</button><button id="a-${s.id}-down" data-act="down" title="Move down (Alt+↓)">↓</button><button id="a-${s.id}-dup" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button id="a-${s.id}-del" data-act="del" title="Delete (Del)">×</button></td>` : '';
 
     if (s.type === 'Cycle') {
       const start = indexOfId(steps, s.target);
@@ -192,7 +192,7 @@ export function renderTable(el, ctx) {
         spec = `steps ${start >= 0 ? start + 1 : '?'}–${i} <span class="times">×</span> <span class="val">${s.count ?? '?'}</span> <span class="hint">in total</span>`;
       }
       const rawLoop = f ? Object.entries(f.rawOther).map(([k, v]) => `${k}=${v}`).join(' ') : '';
-      html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}" style="--d:${depth(i)}">${lead}
+      html += `<tr class="${cls}" id="r-${s.id}" data-id="${s.id}" data-index="${i}" style="--d:${depth(i)}">${lead}
         <td class="name" style="padding-left:${pad}px">Repeat${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td colspan="5" class="loopspec">${spec}${sub(rawLoop)}</td>
         <td class="sim first num">${body.length ? passes : dash}</td>
@@ -200,7 +200,7 @@ export function renderTable(el, ctx) {
         <td class="sim">${dash}</td>${actions}</tr>`;
     } else if (s.type === 'Unknown' || s.type === 'End') {
       const rawAll = f ? Object.entries(f.rawLimit).map(([k, v]) => `${k}=${v}`).join(' ') : '';
-      html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}" style="--d:${depth(i)}">${lead}
+      html += `<tr class="${cls}" id="r-${s.id}" data-id="${s.id}" data-index="${i}" style="--d:${depth(i)}">${lead}
         <td class="name" style="padding-left:${pad}px">${s.type === 'End' ? 'End' : esc(codeName(s.code))}${sub(f ? `Step_Type=${f.code}` : '')}</td>${labelCell(s)}
         <td colspan="5" class="muted">${s.type === 'End' ? 'stops the test' : 'not supported — skipped in the simulation'}${sub(rawAll)}</td>
         <td class="sim first num">${dash}</td><td class="sim">${dash}</td><td class="sim">${dash}</td>${actions}</tr>`;
@@ -212,7 +212,7 @@ export function renderTable(el, ctx) {
       // On a phone each step is a card: the cells carry their own names, and what isn't used or set is left out.
       const td = (name, on, empty, body) => `<td class="num fv${!on ? ' na' : empty ? ' unset' : ''}" data-l="${name}">${body}</td>`;
       const ccNoCut = f && (s.type === 'CC_Chg' || s.type === 'CC_DChg') && !Number.isFinite(s.volt);
-      html += `<tr class="${cls}" data-id="${s.id}" data-index="${i}" style="--d:${depth(i)}">${lead}
+      html += `<tr class="${cls}" id="r-${s.id}" data-id="${s.id}" data-index="${i}" style="--d:${depth(i)}">${lead}
         <td class="name" style="padding-left:${pad}px"><span class="kind kind-${def.kind}"></span>${typeCell}${startTag(s)}${sub(f ? `Step_Type=${f.code}${auxTag(s)}` : '')}</td>${labelCell(s)}
         ${td(use.power ? 'Power' : use.rate === 'limit' ? 'Current limit (C)' : 'Current (C)', use.power || use.rate, false, `${use.power ? valueCell(s, i, 'power', use.power) : valueCell(s, i, 'rate', use.rate)}${sub(raw(i, ['Curr']))}`)}
         ${td('Voltage (V)', use.volt, false, `${valueCell(s, i, 'volt', use.volt)}${sub(ccNoCut ? '<span class="bad">Stop_Volt not set</span>' : raw(i, ['Volt', 'Stop_Volt']))}`)}

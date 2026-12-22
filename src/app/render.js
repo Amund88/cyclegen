@@ -144,12 +144,16 @@ function renderStatus(v, S, sum, fileWarn) {
 
 function renderSelbar(v, S, idx) {
   const selbar = $(`#selbar-${v}`);
-  if (v !== 'build' || idx.length < 2) { selbar.hidden = true; return; }
+  if (v !== 'build' || !idx.length) { selbar.hidden = true; return; }
   selbar.hidden = false;
+  // Phone only: what Shift, Esc and Ctrl+Z do on a keyboard. The bar stays at the top of the screen.
+  const phone = `<span class="ph">${idx[idx.length - 1] < B.protocol.steps.length - 1 ? '<button class="link" data-bulk="next">+ Next step</button>' : ''}<button class="link" data-bulk="none">Clear</button><button class="link" data-bulk="undo"${B.undo.length ? '' : ' disabled'}>Undo</button></span>`;
+  selbar.classList.toggle('one', idx.length === 1);
+  if (idx.length === 1) { setHtml(selbar, `Step ${idx[0] + 1} selected ${phone}`); return; }
   const range = isRange(idx);
   setHtml(selbar, `${range ? `Steps ${idx[0] + 1}–${idx[idx.length - 1] + 1} selected` : `Steps ${idx.map((i) => i + 1).join(', ')} selected`}
     <span class="sep">·</span> Repeat × <input class="box" id="wrap-count" value="${esc(B.wrapCount)}" data-orig="${esc(B.wrapCount)}" aria-label="Repeat count"${range ? '' : ' disabled'}> <button class="btn" id="btn-wrap"${range ? '' : ' disabled title="A loop repeats a continuous block: select a range with Shift"'}>Wrap in loop</button>
-    <span class="sep">·</span><button class="link" data-bulk="dup">Duplicate</button><button class="link" data-bulk="del">Delete</button>`);
+    <span class="sep">·</span><button class="link" data-bulk="dup">Duplicate</button><button class="link" data-bulk="del">Delete</button>${phone}`);
 }
 
 function renderView(v) {
