@@ -516,4 +516,72 @@ describe('app', () => {
       expect(B.protocol.steps[0].rate * state.cell.capacityAh).toBeCloseTo(amps);
     });
   });
+
+  describe('safety limits stay what they were set to', () => {
+    const type = async (sel, v) => { change(sel, v); await tick(); };
+    const start = async (extra = {}) => {
+      const { B, state } = app.state;
+      state.tab = 'build';
+      state.cell = { ...state.cell, chemistry: 'NMC', vMin: 2.5, vMax: 4.2, capacityAh: 3 };
+      app.edits.replaceProtocol({ ...buildFormation(state.cell), exportFormat: 'bts7', ...extra });
+      await tick();
+      return B;
+    };
+
+    it('undo from a Safety field shows the value that is exported', async () => {
+      const B = await start();
+      const el = document.querySelector('#s-vUpper');
+      el.focus();
+      await type('#s-vUpper', '4.3');
+      el.blur(); app.render.render(); el.focus();
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+      await tick();
+      expect([B.protocol.safety.vUpper, el.value]).toEqual([4.25, '4.25']);
+      el.blur();
+    });
+
+    it('a limit switched off for a step stays off when the Safety row is cleared and set again', async () => {
+      const B = await start();
+      await type('#s-vLower', '');
+      await type('#s-vLower', '2.4');
+      expect(B.protocol.steps.slice(0, 3).map((s) => s.safety?.vLower)).toEqual([null, null, undefined]);
+      await type('#s-cUpper', '1');
+      expect(B.protocol.steps[0].safety.cUpper).toBe(1); // the limits it has no own value for still follow
+    });
+
+    it('a step set back to the same current follows the Safety row again', async () => {
+      const B = await start({ safety: { vUpper: 4.25, vLower: 2.4, cUpper: 1.42857143 } });
+      const id = B.protocol.steps[3].id;
+      app.edits.actions.toggleSafety(id);
+      await tick();
+      const own = `#f-${id}-cUpper`;
+      await type(own, '0.5');
+      expect(B.protocol.steps[3].safety.cUpper).toBe(0.5);
+      await type(own, '1.429C');
+      expect(B.protocol.steps[3].safety).toBeUndefined();
+    });
+
+    it('names a rest step that keeps another limit', async () => {
+      await start({ steps: [{ id: 'w1', type: 'Rest', time: 60, safety: { vUpper: 4.6, vLower: null, cUpper: null } }] });
+      await type('#s-vUpper', '4.3');
+      expect(toastText()).toMatch(/^Step 1 keeps another value/);
+    });
+
+    it('a button pressed right after typing is still there on release', async () => {
+      const B = await start();
+      const id = B.protocol.steps[0].id;
+      app.edits.actions.toggleSafety(id);
+      await tick();
+      const button = document.querySelector(`tr.saf [data-plansafety="${id}"]`);
+      button.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      change(`#f-${id}-vLower`, '2.2');
+      await tick(300);
+      expect(button.isConnected).toBe(true);
+      button.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      button.click();
+      await tick();
+      expect(B.protocol.steps[0].safety).toBeUndefined();
+      expect(document.querySelector(`#f-${id}-vLower`).value).toBe('2.40');
+    });
+  });
 });

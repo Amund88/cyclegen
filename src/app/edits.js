@@ -1,7 +1,7 @@
 // Changes to the protocol being built (and to the cell), with undo.
 
 import {
-  defaultStep, makeStep, isCurrentStep, indexOfId, duplicateSteps, STEP_FIELDS, keepAmps, hasRelativeValues,
+  defaultStep, makeStep, indexOfId, duplicateSteps, STEP_FIELDS, keepAmps, hasRelativeValues,
 } from '../core/protocol.js';
 import { parseDuration, toNum, thousandsComma } from '../core/format.js';
 import { parseRate, parsePower } from '../ui/describe.js';
@@ -56,6 +56,12 @@ export function replaceProtocol(p, { cell } = {}) {
   });
   selectIds([]);
   charts.build.run.fitNextRun(); // show the whole new run
+}
+
+// The same limit? Voltages as the file holds them (0.1 mV), currents to the four digits shown.
+function sameLimit(key, a, b) {
+  if (a == null || b == null) return (a ?? null) === (b ?? null);
+  return Math.abs(a - b) < (key === 'cUpper' ? 5e-4 * Math.max(Math.abs(a), Math.abs(b)) : 5e-5);
 }
 
 export const actions = {
@@ -121,31 +127,39 @@ export const actions = {
       fresh.id = old.id;
       if (old.label) fresh.label = old.label;
       if (old.safety) fresh.safety = { ...old.safety };
+      if (old.safetyOwn) fresh.safetyOwn = old.safetyOwn;
       if (old.record) fresh.record = { ...old.record };
       if (old.keep) fresh.keep = { ...old.keep, limit: undefined };
       p.steps[i] = fresh;
     });
   },
-  // One of the protocol's safety limits. A step with its own set follows where it had the same
-  // value, so a limit switched off for that step (0 V precharge) stays off and the rest keeps up.
+  // One of the protocol's safety limits. A step with its own set follows it, except for a limit the
+  // step has its own value for: that is remembered (safetyOwn), so a limit switched off for the 0 V
+  // precharge stays off even when the protocol's is off for a while too.
   setSafety(key, value) {
     const old = B.protocol.safety?.[key] ?? null;
-    const same = B.protocol.steps.map((s, i) => (s.safety && s.type !== 'Cycle' && (s.safety[key] ?? null) === old ? i : -1)).filter((i) => i >= 0);
     commit((p) => {
       p.safety = { ...p.safety, [key]: value };
-      for (const i of same) p.steps[i].safety = { ...p.steps[i].safety, [key]: value };
+      for (const s of p.steps) {
+        if (!s.safety || s.type === 'Cycle' || s.safetyOwn?.includes(key)) continue;
+        if (sameLimit(key, s.safety[key], old)) s.safety = { ...s.safety, [key]: value };
+        else s.safetyOwn = [...(s.safetyOwn ?? []), key];
+      }
     });
-    const other = B.protocol.steps.map((s, i) => (s.safety && isCurrentStep(s.type) && (s.safety[key] ?? null) !== value ? i + 1 : 0)).filter(Boolean);
+    const other = B.protocol.steps.map((s, i) => (s.safety && !['Cycle', 'Pause', 'End'].includes(s.type) && !sameLimit(key, s.safety[key], value) ? i + 1 : 0)).filter(Boolean);
     if (other.length) toast(`Step${other.length > 1 ? 's' : ''} ${other.join(', ')} keep${other.length > 1 ? '' : 's'} another value of this limit; see the note under the step.`);
   },
-  useProtocolSafety(id) { actions.updateStep(id, { safety: undefined }); },
+  useProtocolSafety(id) { actions.updateStep(id, { safety: undefined, safetyOwn: undefined }); },
   // One limit of one step. A step's own set replaces the protocol's, so the others are copied in;
   // a set equal to the protocol's is dropped, and the step follows the Safety row again.
   setStepSafety(id, key, value) {
     const g = B.protocol.safety ?? {};
     const s = B.protocol.steps.find((x) => x.id === id);
-    const own = { vUpper: null, vLower: null, cUpper: null, ...(s.safety ?? g), [key]: value };
-    actions.updateStep(id, { safety: ['vUpper', 'vLower', 'cUpper'].every((k) => (own[k] ?? null) === (g[k] ?? null)) ? undefined : own });
+    const same = sameLimit(key, value, g[key]);
+    const safety = { vUpper: null, vLower: null, cUpper: null, ...(s.safety ?? g), [key]: same ? g[key] ?? null : value };
+    if (['vUpper', 'vLower', 'cUpper'].every((k) => sameLimit(k, safety[k], g[k]))) { actions.useProtocolSafety(id); return; }
+    const own = (s.safetyOwn ?? []).filter((k) => k !== key);
+    actions.updateStep(id, { safety, safetyOwn: same ? own : [...own, key] });
   },
   toggleSafety(id) {
     B.safetyOpen = B.safetyOpen === id ? null : id;

@@ -7,7 +7,7 @@ import { createRunner } from '../runner.js';
 import {
   state, B, I, simCell, snapshotKey, simOptions,
 } from './state.js';
-import { preserveEdit, charts } from './dom.js';
+import { preserveEdit, charts, released } from './dom.js';
 import { render, rerender } from './render.js';
 import { pickIssue } from './selection.js';
 
@@ -35,6 +35,8 @@ export function simulateBuild() {
         issues = [{ severity: 'error', code: 'sim-failed', message: `Simulation failed: ${err.message}` }];
       }
     } else issues = lint(protocol, cell, null);
+    await released();
+    if (gen !== simGen) return;
     B.sim = sim;
     B.issues = issues;
     B.lintedFor = snapshotKey(protocol, cell, options);
@@ -51,6 +53,7 @@ export async function simulateInspect() {
   try {
     const cell = simCell('inspect');
     const sim = await runInspect(cloneProtocol(I.protocol), cell, simOptions('inspect'));
+    await released();
     if (gen !== inspectGen) return;
     I.sim = sim;
     // how a name would be written on export doesn't matter for a file being read

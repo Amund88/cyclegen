@@ -8,7 +8,7 @@ import { writeNeware } from '../neware/format.js';
 import {
   state, B, I, viewState, save, selIdxOf, selectedIndices, selectIds,
 } from './state.js';
-import { $, charts, toast } from './dom.js';
+import { $, charts, toast, wirePress } from './dom.js';
 import { render, rerender, renderRunInfo, renderDetail } from './render.js';
 import { pickStep, pickIssue } from './selection.js';
 import { simulateBuild, simulateInspect, openFileText } from './simulation.js';
@@ -305,6 +305,7 @@ function wireCompare() {
 }
 
 export function wireEvents() {
+  wirePress();
   wireCompare();
   wireTopBar();
   wireCellRow();

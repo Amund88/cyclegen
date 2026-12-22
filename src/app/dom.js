@@ -84,6 +84,25 @@ export function preserveEdit(fn) {
   }
 }
 
+// A press on a button becomes a click only if the button is still there on release. Leaving a field
+// by pressing a button commits the field and redraws the table, so redraws wait for the release:
+// `released()` resolves right after the click (at most 0.6 s after the press, because a native menu
+// can swallow the release).
+let press = null;
+const endPress = () => { const p = press; press = null; if (p) { clearTimeout(p.timer); p.resolve(); } };
+export const released = () => press?.promise ?? Promise.resolve();
+export function wirePress() {
+  document.addEventListener('pointerdown', () => {
+    endPress();
+    const p = {};
+    p.promise = new Promise((r) => { p.resolve = r; });
+    p.timer = setTimeout(() => { if (press === p) endPress(); }, 600);
+    press = p;
+  }, true);
+  document.addEventListener('pointerup', () => { const p = press; setTimeout(() => { if (press === p) endPress(); }, 30); }, true);
+  document.addEventListener('pointercancel', endPress, true);
+}
+
 // Set innerHTML only when it changed (keeps focus and saves layout work).
 export function setHtml(el, html) {
   if (el.dataset.html === html) return;

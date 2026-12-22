@@ -15,7 +15,7 @@ import { renderLibrary } from './library.js';
 import {
   state, B, I, viewState, startOf, simCell, snapshotKey, isRange, cellOf, simOptions,
 } from './state.js';
-import { $, charts, preserveEdit, setHtml } from './dom.js';
+import { $, charts, preserveEdit, released, setHtml } from './dom.js';
 import { renderFormPanel } from './formation.js';
 import { renderPulsePanel } from './pulse.js';
 
@@ -61,7 +61,7 @@ function renderCompare() {
 }
 
 // Re-render after the current event, keeping focus and caret.
-export const rerender = () => setTimeout(() => preserveEdit(render));
+export const rerender = () => setTimeout(async () => { await released(); preserveEdit(render); });
 
 // SOC for display. Below 0 % is either a fresh cell on its way up from 0 V (the model's
 // stand-in for it) or an over-discharge (run past a safety trip): only the first reads "0 V".
@@ -88,7 +88,8 @@ function renderCellRow() {
   const c = cellOf(state.tab);
   const editable = state.tab === 'build';
   const p = editable ? B.protocol : I.protocol;
-  const set = (id, val) => { const n = $(id); if (n && document.activeElement !== n) { n.value = val; n.dataset.orig = val; } };
+  // a field being typed in is left alone; a focused but untouched one follows (undo works from there)
+  const set = (id, val) => { const n = $(id); if (n && (document.activeElement !== n || n.value === n.dataset.orig)) { n.value = val; n.dataset.orig = val; } };
   $('#c-chemistry').value = c.chemistry;
   set('#c-capacityAh', +c.capacityAh.toFixed(4));
   set('#c-vMin', voltText(c.vMin, 2));
