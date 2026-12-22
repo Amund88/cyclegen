@@ -166,12 +166,16 @@ const commands = {
       const list = a.report.issues.filter((x) => x.severity === 'error').map((x) => `  - ${x.step ? `step ${x.step}: ` : ''}${x.message}`).join('\n');
       fail(`Export refused: the protocol has ${errors} error${errors > 1 ? 's' : ''}:\n${list}\nFix them, or pass --force if the user has decided to export anyway.`, 3);
     }
-    const files = exportFiles(l.protocol, l.cell);
+    let files = exportFiles(l.protocol, l.cell);
     const dir = flags.o ?? path.dirname(pos[0]);
+    // A spec made from a step file has that file's name: never replace the original.
+    const clash = l.protocol.fileMeta ? files.filter((f) => { const p = path.resolve(dir, f.name); return fs.existsSync(p) && decode(fs.readFileSync(p)) !== f.xml; }) : [];
+    if (clash.length) files = files.map((f) => ({ ...f, name: f.name.replace(/\.xml$/, '_edited.xml') }));
     fs.mkdirSync(dir, { recursive: true });
     const written = files.map((f) => { const p = path.resolve(dir, f.name); fs.writeFileSync(p, f.xml); return p; });
     const p = l.protocol;
     const notes = [];
+    if (clash.length) notes.push(`${clash.map((f) => f.name).join(', ')} already exists and was left as it is; the new file is named _edited.`);
     notes.push(`Currents are written in A for a ${l.cell.capacityAh} Ah cell.`);
     if (wantsBts8(l.protocol)) notes.push(BTS8_TRIAL);
     if (files.length > 1) notes.push(`${files.length} files: run them in order on the same channel.`);

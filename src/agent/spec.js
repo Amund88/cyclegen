@@ -11,7 +11,7 @@
 import { CHEMISTRIES, defaultCell } from '../core/cell.js';
 import { STEP_TYPES, STEP_FIELDS, emptyProtocol, newId, inferStart } from '../core/protocol.js';
 import { safetyFor } from '../core/examples.js';
-import { parseDuration } from '../core/format.js';
+import { parseDuration, thousandsComma } from '../core/format.js';
 import { parseRate, parsePower } from '../ui/describe.js';
 
 export class SpecError extends Error {
@@ -42,19 +42,23 @@ function parseVolt(x) {
   if (typeof x === 'string') {
     const s = x.trim().toLowerCase().replace(',', '.');
     const m = s.match(/^(-?\d*\.?\d+)\s*(mv|v)?$/);
-    if (!m) return NaN;
+    if (!m || (m[2] === 'mv' && thousandsComma(x))) return NaN;
     return parseFloat(m[1]) * (m[2] === 'mv' ? 1e-3 : 1);
   }
   return num(x);
 }
-const parseTime = (x) => (typeof x === 'number' ? x : parseDuration(String(x)));
+const finite = (x) => (Number.isFinite(x) ? x : NaN); // 1e999 in JSON reads as Infinity
+const parseTime = (x) => finite(typeof x === 'number' ? x : parseDuration(String(x)));
+// Added to a "not a current/voltage/…" problem when a comma is the reason.
+const commaHint = (x) => (typeof x === 'string' && thousandsComma(x) ? ' A comma before three digits could be a thousands separator: write 1500 or 1.5.' : '');
 // Capacity limit as a fraction of nominal: 0.8, "80%", "2.4Ah", "500mAh".
 function parseCap(x, capAh) {
-  if (typeof x === 'number') return x;
+  if (typeof x === 'number') return finite(x);
   const s = String(x).trim().toLowerCase().replace(/\s+/g, '').replace(',', '.');
   let m = s.match(/^(\d*\.?\d+)%$/);
   if (m) return parseFloat(m[1]) / 100;
   m = s.match(/^(\d*\.?\d+)(mah|ah)$/);
+  if (m && thousandsComma(x)) return NaN;
   if (m) return (parseFloat(m[1]) * (m[2] === 'mah' ? 1e-3 : 1)) / capAh;
   return num(s);
 }
@@ -82,17 +86,17 @@ export function specToProtocol(spec) {
     if (chem == null && !(c.vMax != null && c.vMin != null)) bad('cell: give "chemistry" or both "vMax" and "vMin".');
     cell = defaultCell(CHEMISTRIES[chem] ? chem : 'NMC');
     const capAh = typeof c.capacityAh === 'string' ? parseCap(c.capacityAh, 1) : num(c.capacityAh);
-    if (!(capAh > 0)) bad('cell.capacityAh is required and must be > 0 (nominal capacity in Ah; "500mAh" is accepted).');
+    if (!(capAh > 0)) bad('cell.capacityAh is required and must be > 0 (nominal capacity in Ah; "500mAh" is accepted).' + commaHint(c.capacityAh));
     else cell.capacityAh = capAh;
     for (const k of ['vMax', 'vMin']) {
       if (c[k] == null) continue;
       const v = parseVolt(c[k]);
-      if (!Number.isFinite(v)) bad(`cell.${k} must be a voltage.`); else cell[k] = v;
+      if (!Number.isFinite(v)) bad(`cell.${k} must be a voltage.${commaHint(c[k])}`); else cell[k] = v;
     }
     for (const k of ['maxChargeC', 'maxDischargeC']) {
       if (c[k] == null) continue;
       const r = parseRate(c[k], cell.capacityAh);
-      if (!(r >= 0)) bad(`cell.${k} must be a C-rate.`); else cell[k] = r;
+      if (!(r >= 0)) bad(`cell.${k} must be a C-rate.${commaHint(c[k])}`); else cell[k] = r;
     }
     for (const k of ['r0', 'r1', 'tau']) {
       if (c[k] == null) continue;
@@ -126,11 +130,11 @@ export function specToProtocol(spec) {
     for (const k of ['vUpper', 'vLower']) {
       if (x[k] == null) continue;
       const v = parseVolt(x[k]);
-      if (!Number.isFinite(v)) bad(`${where}.${k} must be a voltage or null.`); else out[k] = v;
+      if (!Number.isFinite(v)) bad(`${where}.${k} must be a voltage or null.${commaHint(x[k])}`); else out[k] = v;
     }
     if (x.cUpper != null) {
       const r = parseRate(x.cUpper, capAh);
-      if (!(r > 0)) bad(`${where}.cUpper must be a current (C-rate, "C/2", "3A") or null.`); else out.cUpper = r;
+      if (!(r > 0)) bad(`${where}.cUpper must be a current (C-rate, "C/2", "3A") or null.${commaHint(x.cUpper)}`); else out.cUpper = r;
     }
     return out;
   };
@@ -139,9 +143,9 @@ export function specToProtocol(spec) {
     for (const k of Object.keys(x)) if (!RECORD_KEYS.includes(k)) bad(`${where}: unknown key "${k}" (allowed: ${RECORD_KEYS.join(', ')}).`);
     const out = {};
     for (const k of RECORD_KEYS) if (x[k] === null) out[k] = null; // switched off, not "use the protocol's"
-    if (x.time != null) { const t = parseTime(x.time); if (!(t > 0)) bad(`${where}.time must be a duration.`); else out.time = t; }
-    if (x.volt != null) { const v = parseVolt(x.volt); if (!(v > 0)) bad(`${where}.volt must be a voltage step (e.g. 0.01 or "10mV").`); else out.volt = v; }
-    if (x.curr != null) { const r = parseRate(x.curr, capAh); if (!(r > 0)) bad(`${where}.curr must be a current step.`); else out.curr = r; }
+    if (x.time != null) { const t = parseTime(x.time); if (!(t > 0)) bad(`${where}.time must be a duration.${commaHint(x.time)}`); else out.time = t; }
+    if (x.volt != null) { const v = parseVolt(x.volt); if (!(v > 0)) bad(`${where}.volt must be a voltage step (e.g. 0.01 or "10mV").${commaHint(x.volt)}`); else out.volt = v; }
+    if (x.curr != null) { const r = parseRate(x.curr, capAh); if (!(r > 0)) bad(`${where}.curr must be a current step.${commaHint(x.curr)}`); else out.curr = r; }
     return out;
   };
 
@@ -184,27 +188,27 @@ export function specToProtocol(spec) {
     if (r.label != null) s.label = String(r.label);
     if (r.rate != null) {
       const v = parseRate(r.rate, capAh);
-      if (!(v > 0)) bad(`${where}: rate "${r.rate}" is not a current (0.5, "C/3", "1.5A", "150mA").`); else s.rate = v;
+      if (!(v > 0)) bad(`${where}: rate "${r.rate}" is not a current (0.5, "C/3", "1.5A", "150mA").${commaHint(r.rate)}`); else s.rate = v;
     }
     if (r.power != null) {
       const v = parsePower(r.power, capAh);
-      if (!(v > 0)) bad(`${where}: power "${r.power}" is not a power (watts: 10, "10W", "500mW").`); else s.power = v;
+      if (!(v > 0)) bad(`${where}: power "${r.power}" is not a power (watts: 10, "10W", "500mW").${commaHint(r.power)}`); else s.power = v;
     }
     if (r.stopRate != null) {
       const v = parseRate(r.stopRate, capAh);
-      if (!(v > 0)) bad(`${where}: stopRate "${r.stopRate}" is not a current.`); else s.stopRate = v;
+      if (!(v > 0)) bad(`${where}: stopRate "${r.stopRate}" is not a current.${commaHint(r.stopRate)}`); else s.stopRate = v;
     }
     if (r.volt != null) {
       const v = parseVolt(r.volt);
-      if (!Number.isFinite(v)) bad(`${where}: volt "${r.volt}" is not a voltage.`); else s.volt = v;
+      if (!Number.isFinite(v)) bad(`${where}: volt "${r.volt}" is not a voltage.${commaHint(r.volt)}`); else s.volt = v;
     }
     if (r.time != null) {
       const v = parseTime(r.time);
-      if (!(v > 0)) bad(`${where}: time "${r.time}" is not a duration (seconds, "90s", "30m", "1h30m", "2d", "1:30:00").`); else s.time = v;
+      if (!(v > 0)) bad(`${where}: time "${r.time}" is not a duration (seconds, "90s", "30m", "1h30m", "2d", "1:30:00").${commaHint(r.time)}`); else s.time = v;
     }
     if (r.cap != null) {
       const v = parseCap(r.cap, capAh);
-      if (!(v > 0)) bad(`${where}: cap "${r.cap}" is not a capacity limit (fraction of nominal like 0.8, "80%", "2.4Ah").`); else s.cap = v;
+      if (!(v > 0)) bad(`${where}: cap "${r.cap}" is not a capacity limit (fraction of nominal like 0.8, "80%", "2.4Ah").${commaHint(r.cap)}`); else s.cap = v;
     }
     if (type === 'Cycle') {
       // An explicit null is a loop not set up yet (a draft saved from the app): allowed here,
@@ -233,7 +237,10 @@ export function specToProtocol(spec) {
   const resolve = (ref, i, what) => {
     if (typeof ref === 'number' || (typeof ref === 'string' && /^\d+$/.test(ref.trim()))) {
       const k = Number(ref) - 1;
-      if (k >= 0 && k < steps.length) return k;
+      // A name or label made of digits, written as text: it may mean that step instead.
+      const alias = typeof ref !== 'string' ? [] : raw.map((x, j) => (isObj(x) && [x.name, x.label].some((t) => t != null && String(t).trim() === ref.trim()) ? j : -1)).filter((j) => j >= 0 && j !== k);
+      if (alias.length) { bad(`${what}: "${ref}" is the name or label of step ${alias.map((j) => j + 1).join(', ')}, but also means step ${k + 1}. Give the step a name that isn't a number.`); return -1; }
+      if (Number.isInteger(k) && k >= 0 && k < steps.length) return k;
       bad(`${what}: step number ${ref} does not exist (there are ${steps.length} steps).`);
       return -1;
     }
@@ -258,6 +265,7 @@ export function specToProtocol(spec) {
 
   if (isObj(spec._file)) {
     if (spec._file.fileMeta) p.fileMeta = structuredClone(spec._file.fileMeta);
+    if (spec._file.creator != null) p.creator = String(spec._file.creator);
     if (spec._file.startId === 'missing-start') p.startId = 'missing-start';
   }
 
@@ -294,7 +302,9 @@ export function protocolToSpec(protocol, cell) {
   if (protocol.startId) targeted.add(protocol.startId);
   const nameOf = new Map();
   steps.forEach((s, i) => { if (targeted.has(s.id)) nameOf.set(s.id, `step${i + 1}`); });
-  const safetyOut = (sf) => ({ vUpper: sf?.vUpper ?? null, vLower: sf?.vLower ?? null, cUpper: sf?.cUpper ?? null });
+  // A current limit or record condition of 0 in an opened file is off, as the writer treats it.
+  const safetyOut = (sf) => ({ vUpper: sf?.vUpper ?? null, vLower: sf?.vLower ?? null, cUpper: sf?.cUpper > 0 ? sf.cUpper : null });
+  const recordOut = (rec) => Object.fromEntries(Object.entries(rec ?? {}).map(([k, v]) => [k, v > 0 ? v : null]));
   const out = {
     name: protocol.name,
     ...(protocol.remark ? { remark: protocol.remark } : {}),
@@ -306,7 +316,7 @@ export function protocolToSpec(protocol, cell) {
     ...(protocol.notes != null ? { notes: protocol.notes } : {}),
     ...(protocol.start ? { start: protocol.start.empty ? { empty: true } : { soc: r9(protocol.start.soc) } } : {}),
     safety: safetyOut(protocol.safety),
-    record: { ...protocol.record },
+    record: recordOut(protocol.record),
     ...(protocol.exportMode === 'split' ? { exportMode: 'split' } : {}),
     ...(protocol.exportFormat ? { exportFormat: protocol.exportFormat } : {}),
     ...(protocol.startId && nameOf.has(protocol.startId) ? { startStep: nameOf.get(protocol.startId) } : {}),
@@ -324,7 +334,7 @@ export function protocolToSpec(protocol, cell) {
         else o[f.key] = typeof v === 'number' ? r9(v) : v;
       }
       if (s.safety) o.safety = safetyOut(s.safety);
-      if (s.record) o.record = { ...s.record };
+      if (s.record) o.record = recordOut(s.record);
       // Everything the spec doesn't express (raw file data, Unknown step codes, an End read as a pause).
       const file = {};
       for (const k of ['keep', 'code', 'rawLimit', 'fromEnd']) if (s[k] !== undefined) file[k] = s[k];
@@ -334,6 +344,7 @@ export function protocolToSpec(protocol, cell) {
   };
   const fileTop = {};
   if (protocol.fileMeta) fileTop.fileMeta = protocol.fileMeta;
+  if (protocol.creator) fileTop.creator = protocol.creator;
   if (protocol.startId === 'missing-start') fileTop.startId = 'missing-start';
   if (Object.keys(fileTop).length) out._file = fileTop;
   return out;

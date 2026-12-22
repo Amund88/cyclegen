@@ -186,9 +186,16 @@ export function writeNeware(protocol, cell) {
   return [...head, ...blocks, ...tail].join(EOL);
 }
 
+// The restart instruction from an earlier export is dropped from the remark of an opened file:
+// the step numbers may have changed since. It is kept, with its label, when it is still right.
+const STOP_NOTE = /(?:^| - )stops at step \d+(?: \(.*?\))?, restart from step \d+(?:(?:; | - )stops at step \d+(?: \(.*?\))?, restart from step \d+)*$/;
+const stopNumbers = (note) => (note.match(/(?:at|from) step \d+/g) ?? []).join();
+
 // One file per part of the protocol (split at off-tester pauses such as
 // degassing). Returns [{ name, xml }]; a protocol without pauses is one file.
-export function exportFiles(protocol, cell) {
+export function exportFiles(opened, cell) {
+  const oldNote = (opened.remark ?? '').match(STOP_NOTE)?.[0] ?? '';
+  const protocol = oldNote ? { ...opened, remark: opened.remark.slice(0, -oldNote.length) } : opened;
   const base = toAscii(protocol.name || 'protocol').replace(/[^\w.-]+/g, '_') + (wantsBts8(protocol) ? '_bts8' : '');
   const parts = splitAtPauses(protocol);
   // Split mode always splits: a pause first or last leaves one part, and that part
@@ -197,7 +204,8 @@ export function exportFiles(protocol, cell) {
     // One file: each pause is an End step; say in the remark where to restart.
     const stops = protocol.steps.map((x, i) => (x.type === 'Pause' ? i : -1)).filter((i) => i >= 0 && i < protocol.steps.length - 1);
     const note = stops.map((i) => `stops at step ${i + 1}${protocol.steps[i].label ? ` (${protocol.steps[i].label})` : ''}, restart from step ${i + 2}`).join('; ');
-    const remark = [protocol.remark || protocol.name || '', note].filter(Boolean).join(' - ');
+    const keep = oldNote && stopNumbers(oldNote) === stopNumbers(note);
+    const remark = [protocol.remark || protocol.name || '', keep ? oldNote.replace(/^ - /, '') : note].filter(Boolean).join(' - ');
     return [{ name: `${base}.xml`, xml: writeNeware({ ...protocol, remark }, cell) }];
   }
   if (parts.length === 1) {
@@ -301,7 +309,8 @@ function stepExtras(stepNode) {
     const unknown = [];
     for (const c of kidsOf(node).filter(meaningful)) {
       const t = tagOf(c);
-      // A known field given twice: the reader uses the first; keep the second as it was.
+      // A known field given twice: the second is kept as it was, and the reader
+      // (which can't tell which one counts) takes neither. The file warnings name the field.
       if (!known.includes(t) || seen.has(t)) { unknown.push(c); continue; }
       seen.add(t);
       const sub = path === 'Step' ? t : `${path}/${t}`;
@@ -427,6 +436,27 @@ const protectOf = (main, selected) => ({
   aUpper: selected(main?.Curr?.Upper),
   aLower: selected(main?.Curr?.Lower),
 });
+// Limits that look set but can't be used, as "path (value)": they read as off.
+function unusable(step, bare) {
+  const out = [];
+  const look = (node, path, signed) => {
+    const v = node?.['@_Value'];
+    if (v == null || Array.isArray(node)) return;
+    const sel = node['@_Is_Select'];
+    const n = Number(v);
+    const is = String(v).trim();
+    if (sel == null ? !bare && is !== '' && n !== 0 : !['0', '1'].includes(String(sel))) out.push(`${path} (${sel == null ? 'no Is_Select' : `Is_Select “${sel}”`}, value ${is})`);
+    else if ((sel != null ? String(sel) === '1' : bare && is !== '') && (is === '' || !Number.isFinite(n) || (!signed && n < 0))) out.push(`${path} (value “${is}”)`);
+  };
+  const lim = step.Limit?.Main ?? {};
+  for (const f of ['Curr', 'Volt', 'Time', 'Cap', 'Stop_Curr', 'Stop_Volt']) look(lim[f], `Limit/${f}`, /Volt/.test(f));
+  const prot = step.Protect?.Main ?? {};
+  look(prot.Volt?.Upper, 'Protect/Volt/Upper', true);
+  look(prot.Volt?.Lower, 'Protect/Volt/Lower', true);
+  look(prot.Curr?.Upper, 'Protect/Curr/Upper', false);
+  for (const f of ['Time', 'Volt', 'Curr']) look(step.Record?.Main?.[f], `Record/${f}`, false);
+  return out;
+}
 // Set fields of Whole_Prt that are not used here, as paths ("Protect/Aux/Temp/Upper").
 function unmodelledWhole(whole, selected) {
   const used = ['Protect/Main/Volt/Upper', 'Protect/Main/Volt/Lower', 'Protect/Main/Curr/Upper', 'Record/Main/Time', 'Record/Main/Volt', 'Record/Main/Curr'];
@@ -605,6 +635,10 @@ export function readNeware(xmlText) {
   });
 
   if (!steps.length) throw new Error('The file has no steps.');
+  nodes.forEach(({ node }, k) => {
+    const odd = unusable(node, bts8);
+    if (odd.length) warnings.push(`Step ${k + 1}: ${odd.join(', ')} can't be used and ${odd.length > 1 ? 'are' : 'is'} read as off. Set ${odd.length > 1 ? 'them' : 'it'} again here, or check the step in BTS.`);
+  });
   if (bts8) checkRates(nodes.map(({ node }) => node.Limit?.Main ?? {}), Number(hv('MultCap')) / 3600, warnings);
   if (differs.length) warnings.push(`Step${differs.length > 1 ? 's' : ''} ${differs.join(', ')}: safety limits differ from the file-level ones (Whole_Prt). The step's own are used here, and the file-level ones where the step says nothing; check in BTS which apply.`);
   if (steps[steps.length - 1].type !== 'End') warnings.push('File does not end with an End step.');

@@ -1,5 +1,5 @@
 import { STEP_TYPES, indexOfId, codeName } from '../core/protocol.js';
-import { fmtDuration, fmtRate, fmtWatts } from '../core/format.js';
+import { fmtDuration, fmtRate, fmtWatts, thousandsComma } from '../core/format.js';
 
 // One-line description of a step: { main, sub }.
 export function describeStep(step, steps, capacityAh) {
@@ -40,6 +40,7 @@ export function describeStep(step, steps, capacityAh) {
 
 // "10W", "500 mW", 10 -> W per Ah of nominal capacity (how steps store power).
 export function parsePower(text, capacityAh) {
+  if (thousandsComma(text)) return NaN;
   const m = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(',', '.').match(/^(\d*\.?\d+)(mw|w)?$/);
   return m && capacityAh > 0 ? (parseFloat(m[1]) * (m[2] === 'mw' ? 1e-3 : 1)) / capacityAh : NaN;
 }
@@ -55,6 +56,7 @@ export function parseRate(text, capacityAh) {
   m = s.match(/^(\d*\.?\d+)c?$/);
   if (m) return parseFloat(m[1]);
   m = s.match(/^(\d*\.?\d+)(ma|a)$/);
+  if (m && thousandsComma(text)) return NaN;
   if (m && capacityAh > 0) return (parseFloat(m[1]) * (m[2] === 'ma' ? 1e-3 : 1)) / capacityAh;
   return NaN;
 }

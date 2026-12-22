@@ -20,6 +20,7 @@ export function fmtDuration(seconds, { precise = false, parts: maxParts = 2 } = 
 // "1:30" is rejected: it reads as 1 h 30 min to some and 1 min 30 s to others.
 export function parseDuration(text) {
   if (text == null) return null;
+  if (thousandsComma(text)) return NaN;
   const str = String(text).trim().toLowerCase().replace(/(\d),(\d)/g, '$1.$2');
   if (str === '') return null;
   if (/^\d+(\.\d+)?$/.test(str)) return parseFloat(str);
@@ -89,6 +90,10 @@ export function toAscii(s) {
     .replace(/[\u00c0-\u024f]/g, (c) => LATIN[c] ?? c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
     .replace(/[^\x00-\x7e]/g, (c) => LATIN[c] ?? c);
 }
+
+// "1,500" with a unit such as mA or s: 1.5 or 1500? A comma is a decimal comma here, but with
+// exactly three digits after it (and not 0,xyz) it is as likely a thousands separator: refused.
+export const thousandsComma = (text) => /(^|[^\d.,])[1-9]\d{0,2},\d{3}(?!\d)/.test(String(text ?? ''));
 
 // A typed number; a decimal comma (0,5) is read as a point. Empty or junk -> NaN.
 export function toNum(text) {
