@@ -2,7 +2,7 @@
 // Smoke test of the app itself (DOM, state, events): boots main.js in jsdom and
 // drives the paths that only exist in the UI. No Worker in jsdom, so simulations run inline.
 import {
-  describe, it, expect, beforeAll,
+  describe, it, expect, beforeAll, vi,
 } from 'vitest';
 import { readFileSync } from 'fs';
 import { buildFormation } from '../src/core/examples.js';
@@ -399,8 +399,8 @@ describe('app', () => {
     e.dataTransfer = { types: ['Files'], files: [new File([readFileSync('examples/bts-check.xml')], 'bts-check.xml')] };
     document.body.dispatchEvent(e);
     expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(B.protocol.name).toBe('bts-check'), { timeout: 4000 }); // reading takes as long as it takes
     await tick();
-    expect(B.protocol.name).toBe('bts-check');
   });
 
   it('edits the safety limits of one step in the table', async () => {
