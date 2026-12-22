@@ -10,6 +10,8 @@ import { CHEMISTRIES } from './cell.js';
 const V_TOL = 0.005;
 const SAFETY_MARGIN = 0.03;
 const IMMEDIATE_S = 1;
+const V_OUT = 0.02; // a simulated voltage this far outside the cell window is reported
+const V_CHEM = 0.3; // high-voltage variants of a chemistry stay within this
 
 const socPct = (soc) => `${Math.round(Math.max(0, soc) * 100)} %`;
 const recTime = (s) => (s < 1 ? `${+(s * 1e3).toFixed(3)} ms` : fmtDuration(s, { precise: true }));
@@ -27,6 +29,9 @@ export function lint(protocol, cell, sim) {
 
   // Goes to a version 15 file, with whole µA (BTS 8 holds decimals; an opened BTS 8 file is never written).
   const exported = !isBts8(protocol.fileMeta) && !wantsBts8(protocol);
+
+  const chem = CHEMISTRIES[cell.chemistry];
+  if (chem && cell.vMax > chem.vMax + V_CHEM) add('warn', 'window-chemistry', `The cell's max voltage ${fmtVolt(cell.vMax)} is far above the usual ${fmtVolt(chem.vMax)} for ${chem.label}. Check the chemistry and the window: the limits here are judged by them.`);
 
   // ---- per-step parameters ----
   steps.forEach((s, i) => {
@@ -210,6 +215,10 @@ export function lint(protocol, cell, sim) {
     const dchgVs = gSteps.filter((st) => STEP_TYPES[st.type]?.kind === 'dchg' && Number.isFinite(st.volt)).map((st) => st.volt);
     if (!Number.isFinite(sf.vUpper) && !Number.isFinite(sf.vLower)) {
       add('warn', 'no-safety', `${where}No voltage safety limits. A wrong cutoff will over- or under-charge the cell instead of stopping the test.`, at);
+    } else if (!Number.isFinite(sf.vUpper) && gSteps.some((st) => isCharge(st.type))) {
+      add('warn', 'no-safety', `${where}No upper voltage safety limit. A wrong cutoff will overcharge the cell instead of stopping the test.`, at);
+    } else if (!Number.isFinite(sf.vLower) && gSteps.some((st) => STEP_TYPES[st.type]?.kind === 'dchg')) {
+      add('warn', 'no-safety', `${where}No lower voltage safety limit. A wrong cutoff will over-discharge the cell instead of stopping the test.`, at);
     }
     if (Number.isFinite(sf.vUpper) && chargeVs.length) {
       const top = Math.max(...chargeVs);
@@ -236,7 +245,11 @@ export function lint(protocol, cell, sim) {
     if (!st.safety || st.type === 'Cycle' || st.type === 'Pause') return;
     const w = st.safety;
     if (w.vUpper === g.vUpper && w.vLower === g.vLower && w.cUpper === g.cUpper) return;
-    add('info', 'step-safety', `${label(i)}: own safety limits — lower ${fmtLim(w.vLower)}, upper ${fmtLim(w.vUpper)} (protocol: ${fmtLim(g.vLower)} / ${fmtLim(g.vUpper)}).`, { stepIndex: i });
+    // Both off reads as one; a step's own set replaces the protocol's, current limit included.
+    const cOf = (x) => (x.cUpper > 0 ? fmtRate(x.cUpper) : 'off');
+    const curr = cOf(w) === cOf(g) ? ['', ''] : [`, current ${cOf(w)}`, ` / ${cOf(g)}`];
+    const lost = g.cUpper > 0 && !(w.cUpper > 0) && isCurrentStep(st.type);
+    add(lost ? 'warn' : 'info', 'step-safety', `${label(i)}: own safety limits — lower ${fmtLim(w.vLower)}, upper ${fmtLim(w.vUpper)}${curr[0]} (protocol: ${fmtLim(g.vLower)} / ${fmtLim(g.vUpper)}${curr[1]}).${lost ? ' The protocol\'s current limit does not apply to this step.' : ''}`, { stepIndex: i });
   });
 
   // Steps with their own record conditions (kept from an opened file).
@@ -246,10 +259,13 @@ export function lint(protocol, cell, sim) {
     add('info', 'step-record', `${label(i)}: own record condition — ${recText(st.record)} (protocol: ${recText(protocol.record ?? {})}).`, { stepIndex: i });
     if (st.record.time > 0 && Math.round(st.record.time * 1e3) < 1) add('error', 'record-zero', `${label(i)}: record time ${recTime(st.record.time)} is below 1 ms and is written as 0 — no time-based recording.`, { stepIndex: i });
     if (st.record.volt > 0 && Math.round(st.record.volt * 1e4) < 1) add('error', 'record-zero', `${label(i)}: record voltage step ${st.record.volt} V is below the file's 0.1 mV resolution and is written as 0.`, { stepIndex: i });
+    if (exported && st.record.curr > 0 && Math.round(st.record.curr * cell.capacityAh * 1e6) < 1) add('error', 'record-zero', `${label(i)}: record current step ${fmtAmps(st.record.curr * cell.capacityAh)} is below the file's 1 µA resolution and is written as 0.`, { stepIndex: i });
   });
 
   // Record conditions: the file holds whole ms and whole 0.1 mV.
   const rec = protocol.record ?? {};
+  const silent = steps.map((st, i) => (['Cycle', 'Pause', 'End', 'Unknown'].includes(st.type) || ['time', 'volt', 'curr'].some((k) => (st.record ?? rec)[k] > 0) ? 0 : i + 1)).filter(Boolean);
+  if (silent.length) add('warn', 'record-off', `Step${silent.length > 1 ? 's' : ''} ${silent.join(', ')}: no recording condition is set, so the file asks BTS for no data points there.`);
   if (rec.time > 0 && Math.round(rec.time * 1e3) < 1) add('error', 'record-zero', `Record time ${recTime(rec.time)} is below 1 ms and is written as 0 — no time-based recording.`);
   if (rec.volt > 0 && Math.round(rec.volt * 1e4) < 1) add('error', 'record-zero', `Record voltage step ${rec.volt} V is below the file's 0.1 mV resolution and is written as 0 — no voltage-based recording.`);
   if (exported && rec.curr > 0 && Math.round(rec.curr * cell.capacityAh * 1e6) < 1) add('error', 'record-zero', `Record current step ${fmtAmps(rec.curr * cell.capacityAh)} is below the file's 1 µA resolution and is written as 0 — no current-based recording.`);
@@ -334,10 +350,18 @@ function lintRun(protocol, cell, sim, add, label) {
       if (over) add('error', 'overcharge', `${label(idx)}: charges the cell to ${(over.peakSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: over.t0 });
       const under = !isCharge(s.type) && list.find((e) => e.minSoc < -0.02 && e.minSoc < e.socStart - 1e-9);
       if (under) add('error', 'overdischarge', `${label(idx)}: discharges the cell to ${(under.minSoc * 100).toFixed(0)} % of nominal capacity.`, { stepIndex: idx, t: under.t0 });
+      // The voltage reached without a cutoff; a cutoff outside the window has its own error.
+      const outside = (e) => e.vEnd != null && !e.safetyHit && !e.reason.startsWith('safety');
+      const high = !over && isCharge(s.type) && !(s.volt > cell.vMax) && list.filter((e) => outside(e) && e.vEnd > cell.vMax + V_OUT).sort((a, b) => b.vEnd - a.vEnd)[0];
+      if (high) add('error', 'run-over-vmax', `${label(idx)}: the cell reaches ${fmtVolt(high.vEnd)}, above its max ${fmtVolt(cell.vMax)}. Set a cutoff voltage.`, { stepIndex: idx, t: high.t1 });
+      const low = !under && !isCharge(s.type) && !(s.volt < cell.vMin) && list.filter((e) => outside(e) && e.vEnd < cell.vMin - V_OUT).sort((a, b) => a.vEnd - b.vEnd)[0];
+      if (low) add('error', 'run-under-vmin', `${label(idx)}: the cell falls to ${fmtVolt(low.vEnd)}, below its min ${fmtVolt(cell.vMin)}. Set a cutoff voltage.`, { stepIndex: idx, t: low.t1 });
       // The current of a power step follows the voltage: highest where the voltage is lowest.
+      // A CV step without a current limit starts with whatever the voltage difference drives.
       const maxC = isCharge(s.type) ? cell.maxChargeC : cell.maxDischargeC;
-      const peak = isPower(s.type) ? Math.max(...list.map((e) => e.peakRate)) : 0;
-      if (maxC > 0 && peak > maxC * 1.001) add('warn', 'rate-high', `${label(idx)}: the current reaches ${fmtRate(peak)} at this power, above the cell's max ${isCharge(s.type) ? 'charge' : 'discharge'} rate (${fmtRate(maxC)}).`, { stepIndex: idx });
+      const free = usesCV(s.type) && !(s.rate > 0) && !list.some((e) => e.inrush);
+      const peak = isPower(s.type) || free ? Math.max(...list.map((e) => e.peakRate)) : 0;
+      if (maxC > 0 && peak > maxC * (free ? 1.05 : 1.001)) add('warn', 'rate-high', `${label(idx)}: the current reaches ${free ? `${+peak.toPrecision(3)}C without a current limit` : `${fmtRate(peak)} at this power`}, above the cell's max ${isCharge(s.type) ? 'charge' : 'discharge'} rate (${fmtRate(maxC)}).`, { stepIndex: idx });
       if (list.some((e) => e.inrush)) add('warn', 'inrush', `${label(idx)}: CV current hits the 10C placeholder limit — set a current limit.`, { stepIndex: idx });
     }
   }
@@ -358,7 +382,9 @@ function lintRun(protocol, cell, sim, add, label) {
   // SOC drift across loop iterations: an unbalanced loop walks into a limit.
   for (const sp of loopSpans(steps)) {
     if (!sp.valid || !(sp.count > 2)) continue;
-    const starts = (byStep.get(sp.start) ?? []).map((e) => e.socStart);
+    // One start per iteration of this loop: an inner loop may share its start step.
+    const firsts = (byStep.get(sp.start) ?? []).filter((e, k, all) => k === 0 || e.iters[sp.cycleIndex] !== all[k - 1].iters[sp.cycleIndex]);
+    const starts = firsts.map((e) => e.socStart);
     if (starts.length < 3) continue;
     const d1 = starts[1] - starts[0];
     const d2 = starts[2] - starts[1];
@@ -371,7 +397,7 @@ function lintRun(protocol, cell, sim, add, label) {
       const oneWay = kinds.has('chg') !== kinds.has('dchg') && !kinds.has('unknown');
       const deliberate = oneWay || body.some((b) => b.cap > 0);
       const why = oneWay ? `the loop only ${kinds.has('chg') ? 'charges' : 'discharges'}` : 'charge and discharge are not balanced';
-      add(deliberate ? 'info' : 'warn', 'soc-drift', `Repeat at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (${why}).`, { stepIndex: sp.cycleIndex, t: (byStep.get(sp.start) ?? [])[1]?.t0 });
+      add(deliberate ? 'info' : 'warn', 'soc-drift', `Repeat at step ${sp.cycleIndex + 1}: SOC ${d2 > 0 ? 'rises' : 'falls'} ~${Math.abs(d2 * 100).toFixed(1)} % per iteration (${why}).`, { stepIndex: sp.cycleIndex, t: firsts[1].t0 });
     }
   }
 

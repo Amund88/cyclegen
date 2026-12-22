@@ -33,6 +33,22 @@ export const FORMATION_DEFAULTS = {
   storeSocPct: 40,    // SOC to leave the cell at; 0 = end discharged
 };
 
+// What is wrong with a set of formation options: { key, message }, or null.
+export function formationProblem(o, cell) {
+  for (const [k, d] of Object.entries(FORMATION_DEFAULTS)) {
+    const v = o[k];
+    if (typeof d === 'boolean') { if (typeof v !== 'boolean') return { key: k, message: `${k} must be true or false.` }; continue; }
+    if (k === 'zeroVolt' && v == null) continue;
+    if (/(Rate|Stop)$/.test(k) ? !(v > 0) : !(v >= 0)) return { key: k, message: `${k} must be a number ${/(Rate|Stop)$/.test(k) ? '>' : '≥'} 0.` };
+    if (/Pct$/.test(k) && v > 100) return { key: k, message: `${k} must be 0–100 %.` };
+  }
+  if (!Number.isInteger(o.checkCycles)) return { key: 'checkCycles', message: 'checkCycles must be a whole number.' };
+  // Lower protection comes back on after the precharge: it has to end above that limit.
+  const low = safetyFor(cell).vLower;
+  if (o.zeroV && o.zeroVolt != null && !(o.zeroVolt > low && o.zeroVolt < cell.vMax)) return { key: 'zeroVolt', message: `zeroVolt: must be between ${low} V (the lower safety limit, back on after the precharge) and ${cell.vMax} V.` };
+  return null;
+}
+
 export const precharge0VTarget = (cell) => +(cell.vMin + 0.3 * (cell.vMax - cell.vMin)).toFixed(2);
 
 export function buildFormation(cell, options = {}) {

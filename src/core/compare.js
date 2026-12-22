@@ -56,8 +56,13 @@ function endOf(s, r) {
   return null;
 }
 
+// The current of the constant-current part of a CC-CV run. A run that never came near its
+// hold voltage was constant current all the way, also on a plateau too flat for iBefore.
+const constantI = (s, r) => r.iBefore ?? (r.points > 2 && s.si.volt != null && (isCharge(s.type) ? r.vMax < s.si.volt - V_OVER : r.vMin > s.si.volt + V_OVER) ? r.iMedian : null);
+
 // Everything wrong with one run of a known step: [code, severity, text].
-function problems(s, r) {
+// iRef: the largest current set in the file, to tell a real current from measurement noise.
+function problems(s, r, iRef = 0) {
   const out = [];
   const { si, protect: p } = s;
   const cur = isCurrentStep(s.type);
@@ -68,12 +73,13 @@ function problems(s, r) {
     if (i > 0 && (signed > 0) !== isCharge(s.type)) out.push(['direction', 'error', 'the current ran in the opposite direction']);
     if (si.curr > 0 && !usesCV(s.type) && Math.abs(i - si.curr) > I_TOL * si.curr) out.push(['current', 'warn', `measured ${fmtAmps(i)} instead of the set ${fmtAmps(si.curr)}`]);
     if (si.curr > 0 && usesCV(s.type) && r.iAbsMax > si.curr * 1.05) out.push(['current', 'warn', `the current reached ${fmtAmps(r.iAbsMax)}, above the set ${fmtAmps(si.curr)}`]);
-    if (si.curr > 0 && s.type.startsWith('CCCV_') && r.iBefore != null && Math.abs(r.iBefore) < si.curr * (1 - I_TOL)) out.push(['current-low', 'warn', `measured ${fmtAmps(Math.abs(r.iBefore))} before the hold voltage instead of the set ${fmtAmps(si.curr)}`]);
+    if (si.curr > 0 && s.type.startsWith('CCCV_') && constantI(s, r) != null && Math.abs(constantI(s, r)) < si.curr * (1 - I_TOL)) out.push(['current-low', 'warn', `measured ${fmtAmps(Math.abs(constantI(s, r)))} before the hold voltage instead of the set ${fmtAmps(si.curr)}`]);
     if (si.capAh > 0 && r.capAh > si.capAh * 1.02) out.push(['past-cap', 'warn', `it moved ${fmtAh(r.capAh)}, past its capacity limit ${fmtAh(si.capAh)}`]);
     const limit = usesCV(s.type) ? si.volt : si.stopVolt;
     const past = limit == null || r.vMax == null ? 0 : isCharge(s.type) ? r.vMax - limit : limit - r.vMin;
     if (past > V_OVER) out.push(['past-volt', 'warn', `the voltage went ${(past * 1000).toFixed(0)} mV past ${fmtVolt(limit)}`]);
   }
+  if (s.type === 'Rest' && r.code === s.code && r.points > 2 && iRef > 0 && Math.abs(r.iMedian) > I_TOL * iRef) out.push(['rest-current', 'error', `a current of ${fmtAmps(Math.abs(r.iMedian))} ran during the rest`]);
   if (si.time > 0 && r.duration > si.time + overTol(si.time)) out.push(['past-time', 'warn', `it ran ${dur(r.duration)}, past its time limit ${dur(si.time)}`]);
   if (p.vUpper != null && r.vMax > p.vUpper) out.push(['safety', 'error', `${fmtVolt(r.vMax)} is above the upper safety limit ${fmtVolt(p.vUpper)}`]);
   if (p.vLower != null && r.vMin != null && r.vMin < p.vLower) out.push(['safety', 'error', `${fmtVolt(r.vMin)} is below the lower safety limit ${fmtVolt(p.vLower)}`]);
@@ -84,6 +90,7 @@ function problems(s, r) {
 // file: from readNeware; runs: from readNdax; sim: optional simulation of the same steps.
 export function compareRuns(file, runs, sim = null) {
   const steps = file.steps;
+  const iRef = Math.max(0, ...steps.map((s) => s.si.curr ?? 0));
   const findings = [];
   const add = (severity, code, message, stepIndex) => findings.push({ severity, code, message, ...(stepIndex != null ? { stepIndex } : {}) });
 
@@ -131,12 +138,17 @@ export function compareRuns(file, runs, sim = null) {
     const ended = {};
     let unexplained = 0;
     for (const r of list) {
-      for (const [code, severity, text] of problems(s, r)) {
+      for (const [code, severity, text] of problems(s, r, iRef)) {
         if (!seen.has(code)) seen.set(code, { severity, text, n: 0 });
         seen.get(code).n += 1;
       }
       let why = endOf(s, r);
-      if (!why && r.isLast && !finished) why = 'stopped or still running';
+      if (!why && r.isLast && !finished) {
+        why = 'stopped or still running';
+        const { vUpper, vLower } = s.protect;
+        const at = isCharge(s.type) && vUpper != null && r.vEnd >= vUpper - V_TOL ? ['upper', vUpper] : !isCharge(s.type) && isCurrentStep(s.type) && vLower != null && r.vEnd != null && r.vEnd <= vLower + V_TOL ? ['lower', vLower] : null;
+        if (at) add('warn', 'run-at-safety', `${label(s, i)}: the data ends at ${fmtVolt(r.vEnd)}, at the ${at[0]} safety limit ${fmtVolt(at[1])}. The channel probably tripped.`, i);
+      }
       if (!why && !r.timed) { why = UNKNOWN_END; noEnd += 1; }
       if (!why) { why = 'no limit reached'; unexplained += 1; }
       ended[why] = (ended[why] ?? 0) + 1;
@@ -181,7 +193,7 @@ export function compareRuns(file, runs, sim = null) {
     : `${runs.length} of ${more ? `more than ${MAX_PLANNED}` : total} planned step runs${last ? `; the data ends in step ${last.step ?? '?'}` : ''}`;
   return {
     rows, findings, finished, inOrder, total: more ? null : total,
-    summary: `${progress}. ${!runs.length ? 'The file holds no measured steps.' : bad ? 'It differs from the step file, see below.' : unchecked.length || noEnd ? 'What could be checked matches the step file, but not everything could be: see below.' : 'It did what the step file says.'}`,
+    summary: `${progress}. ${!runs.length ? 'The file holds no measured steps.' : bad ? 'It differs from the step file, see below.' : unchecked.length || noEnd ? 'What could be checked matches the step file, but not everything could be: see below.' : finished ? 'It did what the step file says.' : 'So far it matches the step file.'}`,
   };
 }
 

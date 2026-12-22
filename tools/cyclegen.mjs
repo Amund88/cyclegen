@@ -38,7 +38,7 @@ import { compareRuns, comparePlans, compareToPlans } from '../src/core/compare.j
 import { compareText } from '../src/ui/compare.js';
 import { inferStart } from '../src/core/protocol.js';
 import { defaultCell, CHEMISTRIES } from '../src/core/cell.js';
-import { buildFormation, buildPulse, pulseProblem, EXAMPLES, FORMATION_DEFAULTS, PULSE_DEFAULTS } from '../src/core/examples.js';
+import { buildFormation, formationProblem, buildPulse, pulseProblem, EXAMPLES, FORMATION_DEFAULTS, PULSE_DEFAULTS } from '../src/core/examples.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -243,7 +243,10 @@ const commands = {
 
   formation() {
     const cell = cellFromFlags({ required: true });
-    emitSpec(buildFormation(cell, optionsFrom(FORMATION_DEFAULTS, 'formation')), cell);
+    const o = optionsFrom(FORMATION_DEFAULTS, 'formation');
+    const bad = formationProblem({ ...FORMATION_DEFAULTS, ...o }, cell);
+    if (bad) fail(`formation options: ${bad.message}`);
+    emitSpec(buildFormation(cell, o), cell);
   },
 
   pulse() {
