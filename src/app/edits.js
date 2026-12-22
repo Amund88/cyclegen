@@ -6,7 +6,7 @@ import {
 import { parseDuration, toNum, thousandsComma } from '../core/format.js';
 import { parseRate, parsePower } from '../ui/describe.js';
 import { voltText } from '../core/format.js';
-import { retarget } from '../core/window.js';
+import { retarget, fileSettings } from '../core/window.js';
 import {
   state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds, cellOf,
 } from './state.js';
@@ -283,20 +283,37 @@ export async function updateCell(patch) {
     rerender();
     return;
   }
+  // The questions below wait for an answer. If the plan or the cell changed meanwhile (the library
+  // file on disk, say), the answer was about something else: change nothing.
+  const asked = B.version;
+  const outdated = () => {
+    if (B.version === asked && state.cell === cur) return false;
+    toast('The protocol changed while the question was open, so the cell was not changed. Try again.', 'error');
+    rerender();
+    return true;
+  };
   // A new voltage window: offer to move what followed the old one.
   let moved = null;
+  let left = '';
   if (next.vMin !== cur.vMin || next.vMax !== cur.vMax) {
     const r = retarget(B.protocol, cur, next);
-    if (r.moves.length && B.protocol.steps.length) {
-      const V = (v) => `${voltText(v, 2)} V`;
-      const list = r.moves.map((m) => `${m.steps.length ? `Step${m.steps.length > 1 ? 's' : ''} ${m.steps.join(', ')}: ` : 'Protocol: '}${m.what} ${V(m.from)} → ${V(m.to)}`).join('\n');
+    const V = (v) => `${voltText(v, 2)} V`;
+    const who = (x) => (x.steps.length ? `Step${x.steps.length > 1 ? 's' : ''} ${x.steps.join(', ')}: ` : 'Protocol: ');
+    const still = [
+      ...(r.kept.length ? [`${who({ steps: r.kept })}voltage`] : []),
+      ...r.keptLimits.map((m) => `${who(m)}${m.what} ${V(m.value)}`),
+      ...(r.raw.length ? [`${who({ steps: r.raw })}settings kept from the opened file`] : []),
+    ];
+    if (r.moves.length) {
       const pick = await choose(
-        `The cell's voltage window changes from ${voltText(cur.vMin, 2)}–${V(cur.vMax)} to ${voltText(next.vMin, 2)}–${V(next.vMax)}. Change the protocol with it?\n\n${list}${r.kept.length ? `\nNot changed: the voltage of step${r.kept.length > 1 ? 's' : ''} ${r.kept.join(', ')}.` : ''}`,
+        `The cell's voltage window changes from ${voltText(cur.vMin, 2)}–${V(cur.vMax)} to ${voltText(next.vMin, 2)}–${V(next.vMax)}. Change the protocol with it?\n\n${r.moves.map((m) => `${who(m)}${m.what} ${V(m.from)} → ${V(m.to)}`).join('\n')}${still.length ? `\n\nNot changed, check these yourself:\n${still.join('\n')}` : ''}`,
         ['Update the protocol', 'Change only the cell', 'Cancel'],
       );
       if (pick == null || pick === 2) { rerender(); return; }
+      if (outdated()) return;
       if (pick === 0) moved = r;
     }
+    if (still.length && (moved || !r.moves.length)) left = still.join('; ');
   }
   let amps = false;
   if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
@@ -305,20 +322,18 @@ export async function updateCell(patch) {
       ['Keep amps (C-rates change)', 'Keep C-rates (amps change)', 'Cancel'],
     );
     if (pick == null || pick === 2) { rerender(); return; }
+    if (outdated()) return;
     amps = pick === 0;
   }
   pushUndo();
   state.cell = next;
+  if (moved) { B.protocol.steps = moved.steps; B.protocol.safety = moved.safety; }
   if (amps) keepAmps(B.protocol, cur.capacityAh, next.capacityAh);
-  if (moved) {
-    B.protocol.steps = moved.steps;
-    B.protocol.safety = moved.safety;
-    toast(`Protocol updated for the new voltage window. Undo goes back.${moved.kept.length ? ` Check the voltage of step${moved.kept.length > 1 ? 's' : ''} ${moved.kept.join(', ')}: not changed.` : ''}`);
-  }
+  if (moved || left) toast(`${moved ? 'Protocol updated for the new voltage window. Undo goes back.' : 'New voltage window; nothing in the protocol followed the old one.'}${left ? ` Not changed, check: ${left}.` : ''}`);
   changed();
   if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
     // What the app doesn't model is written back as the file had it, in its own units.
-    const fixed = B.protocol.steps.map((s, i) => (s.type === 'Unknown' || s.keep?.limit || s.keep?.protect || s.keep?.xml ? i + 1 : 0)).filter(Boolean);
+    const fixed = fileSettings(B.protocol.steps);
     const note = fixed.length && !amps ? ` Settings kept from the opened file on step${fixed.length > 1 ? 's' : ''} ${fixed.join(', ')} are not rescaled: check them in BTS.` : '';
     toast((amps ? 'Currents and capacity limits kept in A and Ah; C-rates updated.' : `C-rates kept; the file's currents are now written for ${+next.capacityAh.toFixed(4)} Ah.`) + note);
   }

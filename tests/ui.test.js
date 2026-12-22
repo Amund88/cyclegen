@@ -449,4 +449,71 @@ describe('app', () => {
     app.edits.actions.undo(); // one step back for cell and protocol together
     expect([state.cell.chemistry, JSON.stringify(B.protocol)]).toEqual(['NMC', before]);
   });
+
+  describe('while a question is open', () => {
+    const start = async () => {
+      const { B, state } = app.state;
+      state.cell = { ...state.cell, chemistry: 'NMC', vMin: 2.5, vMax: 4.2 };
+      app.edits.replaceProtocol({ ...B.protocol, exportFormat: 'bts7', safety: { vUpper: 4.55, vLower: 2.4, cUpper: null }, steps: [{ id: 'd1', type: 'CC_Chg', rate: 0.5, volt: 4.2 }, { id: 'd2', type: 'CC_Chg', rate: 0.5, volt: 4.0 }] });
+      await tick();
+    };
+    // Opens the chemistry question, does something while it is open, then answers it.
+    const during = async (fn, answer) => {
+      const show = HTMLDialogElement.prototype.showModal;
+      HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+      change('#c-chemistry', 'LFP');
+      await tick();
+      const d = document.querySelector('dialog');
+      const text = d.textContent;
+      await fn();
+      d.querySelector(`[data-k="${answer}"]`).click();
+      HTMLDialogElement.prototype.showModal = show;
+      await tick();
+      return text;
+    };
+
+    it('undo, Delete and a dropped file do nothing', async () => {
+      const { B } = app.state;
+      await start();
+      app.edits.actions.select('d2');
+      const before = JSON.stringify(B.protocol);
+      const n = B.undo.length;
+      const text = await during(async () => {
+        document.body.focus();
+        document.activeElement?.blur?.();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+        const e = new Event('drop', { bubbles: true, cancelable: true });
+        e.dataTransfer = { types: ['Files'], files: [new File([readFileSync('examples/bts-check.xml')], 'bts-check.xml')] };
+        document.body.dispatchEvent(e);
+        await tick(400);
+      }, 2);
+      expect([JSON.stringify(B.protocol), B.undo.length]).toEqual([before, n]);
+      expect(text).toMatch(/Not changed, check these yourself:\s*Step 2: voltage\s*Protocol: upper safety limit 4\.55 V/);
+    });
+
+    it('an answer about a protocol that was replaced meanwhile changes nothing', async () => {
+      const { B, state } = app.state;
+      await start();
+      await during(async () => app.edits.replaceProtocol({ ...B.protocol, steps: [{ id: 'n1', type: 'CC_Chg', rate: 0.1, volt: 4.2 }] }), 0);
+      expect(B.protocol.steps.map((s) => [s.id, s.volt])).toEqual([['n1', 4.2]]);
+      expect(state.cell.chemistry).toBe('NMC');
+      expect(toastText()).toMatch(/changed while the question was open/);
+    });
+
+    it('says what was left when nothing follows the window, and keeps amps when both change', async () => {
+      const { B, state } = app.state;
+      await start();
+      app.edits.replaceProtocol({ ...B.protocol, steps: [{ id: 'k1', type: 'CC_Chg', rate: 0.5, volt: 4.1 }] });
+      change('#c-chemistry', 'LFP');
+      await tick();
+      expect(toastText()).toMatch(/Step 1: voltage; Protocol: upper safety limit 4\.55 V/);
+      await start();
+      const amps = 0.5 * state.cell.capacityAh;
+      globalThis.answers.push(0, 0);
+      await app.edits.updateCell({ chemistry: 'LFP', vMin: 2.5, vMax: 3.65, capacityAh: state.cell.capacityAh * 2 });
+      expect(B.protocol.steps[0].volt).toBe(3.65);
+      expect(B.protocol.steps[0].rate * state.cell.capacityAh).toBeCloseTo(amps);
+    });
+  });
 });

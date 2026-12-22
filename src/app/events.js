@@ -218,7 +218,7 @@ function wireView(v) {
 // Shortcuts in Build when not typing in a field.
 function wireKeys() {
   document.addEventListener('keydown', (e) => {
-    if (state.tab !== 'build') return;
+    if (state.tab !== 'build' || document.querySelector('dialog')) return; // a question is open: nothing changes behind it
     const a = document.activeElement;
     const inField = /^(INPUT|SELECT|TEXTAREA)$/.test(a?.tagName);
     const mod = e.ctrlKey || e.metaKey;
@@ -290,6 +290,7 @@ function wireDrop() {
     e.preventDefault();
     box.classList.remove('over');
     const f = e.dataTransfer.files[0];
+    if (document.querySelector('dialog')) { toast('Answer the open question first, then drop the file again.', 'error'); return; }
     if (f) readFile(f, state.tab === 'inspect' ? openFileText : importToBuild);
   });
 }

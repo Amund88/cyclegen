@@ -11,6 +11,7 @@ const V_TOL = 0.005;
 const SAFETY_MARGIN = 0.03;
 const IMMEDIATE_S = 1;
 const V_OUT = 0.02; // a simulated voltage this far outside the cell window is reported
+const FRESH_MIN = 0.005; // a slow first step moving less charge than this (of nominal) is no precharge
 const FRESH_C = 0.2; // twice the fast end of the usual first charge (C/20 to C/10)
 const V_CHEM = 0.3; // high-voltage variants of a chemistry stay within this
 
@@ -101,8 +102,9 @@ export function lint(protocol, cell, sim) {
   // A fresh cell at 0 V: the first charge forms the SEI and is normally slow.
   if (cell.startEmpty) {
     const from = Math.max(0, steps.findIndex((s) => s.id === protocol.startId));
-    const i = steps.findIndex((s, k) => k >= from && isCurrentStep(s.type));
-    if (i >= 0 && isCharge(steps[i].type) && steps[i].rate > FRESH_C + 1e-9) add('warn', 'fresh-fast', `${label(i)}: a fresh cell at 0 V gets its first charge at ${fmtRate(steps[i].rate)}. Published formation protocols mostly use C/20 to C/10; faster can plate lithium. Add a slow precharge, or untick "0 V (fresh cell)" if the cell is already formed.`, { stepIndex: i });
+    const token = (s) => isCharge(s.type) && !(s.rate > FRESH_C) && Math.min(s.cap > 0 ? s.cap : Infinity, s.time > 0 && s.rate > 0 ? (s.rate * s.time) / 3600 : Infinity) < FRESH_MIN;
+    const i = steps.findIndex((s, k) => k >= from && isCurrentStep(s.type) && !token(s));
+    if (i >= 0 && isCharge(steps[i].type) && steps[i].rate > FRESH_C * 1.01) add('warn', 'fresh-fast', `${label(i)}: a fresh cell at 0 V gets its first charge at ${fmtRate(steps[i].rate)}. Published formation protocols mostly use C/20 to C/10; faster can plate lithium. Add a slow precharge, or untick "0 V (fresh cell)" if the cell is already formed.`, { stepIndex: i });
   }
 
   const cp = steps.map((s, i) => (isPower(s.type) ? i + 1 : 0)).filter(Boolean);

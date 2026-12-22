@@ -41,6 +41,25 @@ describe('moving a protocol to another voltage window', () => {
   });
 });
 
+describe('what does not move is reported', () => {
+  const step = (type, x) => makeStep(type, { rate: 0.5, ...x });
+  const go = (a, b, x) => retarget({ ...emptyProtocol(), ...x }, { ...defaultCell(a) }, typeof b === 'string' ? defaultCell(b) : { ...defaultCell(a), ...b });
+
+  it('limits far outside the window, or that would fall below 0 V', () => {
+    const steps = [step('CC_Chg', { volt: 4.2 })];
+    expect(go('NMC', 'LFP', { steps, safety: { vUpper: 4.55, vLower: 2.4 } }).keptLimits).toEqual([{ what: 'upper safety limit', value: 4.55, steps: [] }]);
+    const low = go('NMC', { vMin: 0.01 }, { steps, safety: { vUpper: 4.25, vLower: 2.4 } });
+    expect([low.safety.vLower, low.keptLimits]).toEqual([2.4, [{ what: 'lower safety limit', value: 2.4, steps: [] }]]);
+    // a limit exactly at the edge moves with it
+    expect(go('LTO', 'LFP', { steps: [], safety: { vUpper: 2.8 } }).safety.vUpper).toBe(3.65);
+  });
+
+  it('steps with settings from an opened file', () => {
+    const steps = [makeStep('Unknown', { code: 27, rawLimit: { Volt: '42000' } }), step('CC_Chg', { volt: 4.2, keep: { limit: { Volt: '42000' } } }), step('CC_Chg', { volt: 4.2 })];
+    expect(go('NMC', 'LFP', { steps }).raw).toEqual([1, 2]);
+  });
+});
+
 describe('fresh cell at 0 V', () => {
   const cell = { ...defaultCell('NMC'), startEmpty: true };
   const codes = (steps, c = cell, extra = {}) => lint({ ...emptyProtocol(), steps, ...extra }, c, null).map((x) => x.code);
@@ -53,6 +72,13 @@ describe('fresh cell at 0 V', () => {
     expect(codes([chg(1)], { ...cell, startEmpty: false })).not.toContain('fresh-fast');
     const steps = [chg(0.02), chg(1)];
     expect(codes(steps, cell, { startId: steps[1].id })).toContain('fresh-fast');
+  });
+
+  it('looks past a token slow step, and allows C/5 as rounded by the file', () => {
+    const token = makeStep('CC_Chg', { rate: 0.02, volt: 3, time: 1 });
+    expect(codes([token, chg(1)])).toContain('fresh-fast');
+    expect(codes([{ ...token, time: 3600 }, chg(1)])).not.toContain('fresh-fast');
+    expect(codes([chg(0.20016)])).not.toContain('fresh-fast');
   });
 
   it('gives no false alarm on the formation example', () => {
