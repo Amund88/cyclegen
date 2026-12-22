@@ -5,6 +5,8 @@ import {
 } from '../core/protocol.js';
 import { parseDuration, toNum, thousandsComma } from '../core/format.js';
 import { parseRate, parsePower } from '../ui/describe.js';
+import { voltText } from '../core/format.js';
+import { retarget } from '../core/window.js';
 import {
   state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds, cellOf,
 } from './state.js';
@@ -137,6 +139,20 @@ export const actions = {
     if (other.length) toast(`Step${other.length > 1 ? 's' : ''} ${other.join(', ')} keep${other.length > 1 ? '' : 's'} another value of this limit; see the note under the step.`);
   },
   useProtocolSafety(id) { actions.updateStep(id, { safety: undefined }); },
+  // One limit of one step. A step's own set replaces the protocol's, so the others are copied in;
+  // a set equal to the protocol's is dropped, and the step follows the Safety row again.
+  setStepSafety(id, key, value) {
+    const g = B.protocol.safety ?? {};
+    const s = B.protocol.steps.find((x) => x.id === id);
+    const own = { vUpper: null, vLower: null, cUpper: null, ...(s.safety ?? g), [key]: value };
+    actions.updateStep(id, { safety: ['vUpper', 'vLower', 'cUpper'].every((k) => (own[k] ?? null) === (g[k] ?? null)) ? undefined : own });
+  },
+  toggleSafety(id) {
+    B.safetyOpen = B.safetyOpen === id ? null : id;
+    selectIds([id]);
+    preserveEdit(render);
+    document.getElementById(`f-${id}-vLower`)?.focus();
+  },
   deleteSelection() {
     if (!B.selected.size) return;
     const idx = selectedIndices();
@@ -193,6 +209,16 @@ export function parseAh(text) {
   return m && !thousandsComma(text) ? parseFloat(m[1]) * (m[2] === 'mah' ? 1e-3 : 1) : NaN;
 }
 
+// A safety limit as typed (protocol or step); empty = off (null).
+export function parseSafety(key, text) {
+  const t = text.trim();
+  if (t === '') return { ok: true, value: null };
+  const v = key === 'cUpper' ? parseRate(t, state.cell.capacityAh) : toNum(t.replace(/\s*v$/i, ''));
+  // The lower limit may be below 0 V (BTS files use it for a cell at 0 V); the others can't.
+  if (key === 'vLower' ? Number.isFinite(v) : v > 0) return { ok: true, value: v };
+  return { ok: false, msg: key === 'cUpper' ? 'Current safety: a C-rate or a current above 0 (2, C/2, 10A), or empty for off.' : 'Enter a voltage, or leave empty for off.' };
+}
+
 // Parse an edited table field; returns { ok, value } (value undefined = clear).
 function parseField(key, text) {
   const t = text.trim();
@@ -229,14 +255,16 @@ function parseField(key, text) {
 export function commitInput(input) {
   const { id, key } = input.dataset;
   if (input.value === input.dataset.orig) return;
-  const r = parseField(key, input.value);
+  const limit = ['vLower', 'vUpper', 'cUpper'].includes(key);
+  const r = limit ? parseSafety(key, input.value) : parseField(key, input.value);
   if (!r.ok) {
     toast(r.msg, 'error');
     input.value = input.dataset.orig;
     return;
   }
   input.dataset.orig = input.value; // so a re-render doesn't treat it as still being typed
-  actions.updateStep(id, { [key]: r.value });
+  if (limit) actions.setStepSafety(id, key, r.value);
+  else actions.updateStep(id, { [key]: r.value });
 }
 
 // Changes the cell of the view on screen. Inspect has its own cell, so looking at a
@@ -255,6 +283,21 @@ export async function updateCell(patch) {
     rerender();
     return;
   }
+  // A new voltage window: offer to move what followed the old one.
+  let moved = null;
+  if (next.vMin !== cur.vMin || next.vMax !== cur.vMax) {
+    const r = retarget(B.protocol, cur, next);
+    if (r.moves.length && B.protocol.steps.length) {
+      const V = (v) => `${voltText(v, 2)} V`;
+      const list = r.moves.map((m) => `${m.steps.length ? `Step${m.steps.length > 1 ? 's' : ''} ${m.steps.join(', ')}: ` : 'Protocol: '}${m.what} ${V(m.from)} → ${V(m.to)}`).join('\n');
+      const pick = await choose(
+        `The cell's voltage window changes from ${voltText(cur.vMin, 2)}–${V(cur.vMax)} to ${voltText(next.vMin, 2)}–${V(next.vMax)}. Change the protocol with it?\n\n${list}${r.kept.length ? `\nNot changed: the voltage of step${r.kept.length > 1 ? 's' : ''} ${r.kept.join(', ')}.` : ''}`,
+        ['Update the protocol', 'Change only the cell', 'Cancel'],
+      );
+      if (pick == null || pick === 2) { rerender(); return; }
+      if (pick === 0) moved = r;
+    }
+  }
   let amps = false;
   if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
     const pick = await choose(
@@ -267,6 +310,11 @@ export async function updateCell(patch) {
   pushUndo();
   state.cell = next;
   if (amps) keepAmps(B.protocol, cur.capacityAh, next.capacityAh);
+  if (moved) {
+    B.protocol.steps = moved.steps;
+    B.protocol.safety = moved.safety;
+    toast(`Protocol updated for the new voltage window. Undo goes back.${moved.kept.length ? ` Check the voltage of step${moved.kept.length > 1 ? 's' : ''} ${moved.kept.join(', ')}: not changed.` : ''}`);
+  }
   changed();
   if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
     // What the app doesn't model is written back as the file had it, in its own units.

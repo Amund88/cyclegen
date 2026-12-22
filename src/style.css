@@ -135,7 +135,7 @@ main { padding: 12px 24px 40px; }
 
 /* ---------- step table ---------- */
 .tablewrap { overflow-x: auto; }
-table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-layout: fixed; }
+table.steps { width: 100%; min-width: 1316px; border-collapse: collapse; table-layout: fixed; }
 .steps th {
   font-weight: 500; font-size: 12px; color: var(--muted); text-align: left;
   height: 28px; padding: 0 8px; border-bottom: 1px solid #d9d9d9; white-space: nowrap;
@@ -200,6 +200,13 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 }
 .steps tr:hover td.acts button, .steps tr.selected td.acts button { visibility: visible; }
 .steps td.acts button:hover { color: var(--ink); }
+
+.steps td.acts button.wide { width: auto; font-size: 11.5px; padding: 0 4px; text-decoration: underline; text-decoration-color: #cfcfcf; text-underline-offset: 3px; }
+.steps td.saf-edit { padding-left: 26px; color: var(--muted); overflow: visible; }
+.steps td.saf-edit b { font-weight: 500; color: var(--ink-2); }
+.steps td.saf-edit label { margin-left: 14px; }
+.steps td.saf-edit input.ci { margin-left: 2px; border-color: var(--line); background: #fff; }
+.steps td.saf-edit > .link, .steps td.saf-edit > .faint { margin-left: 14px; }
 
 /* loop brackets in the gutter */
 .steps td.gut { position: relative; padding: 0; overflow: visible; }
@@ -310,7 +317,6 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
   #example { flex: 1 1 100%; width: auto; }
   #library, #btn-save-lib, #btn-saveas-lib { display: none; } /* the library needs the dev server on a computer */
   .cellrow, main { padding-left: 12px; padding-right: 12px; }
-  .steps .note-text { display: inline-block; vertical-align: top; position: sticky; left: 24px; max-width: calc(100vw - 160px); white-space: normal; }
 }
 
 /* ---------- labels, pauses, formation panel ---------- */
@@ -354,7 +360,66 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 /* labelled-choice modal (capacity change) */
 dialog.choose { border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; max-width: 460px; background: var(--bg); }
 dialog.choose::backdrop { background: rgba(0, 0, 0, 0.25); }
-dialog.choose p { margin: 0 0 14px; line-height: 1.45; }
+dialog.choose p { white-space: pre-line; margin: 0 0 14px; line-height: 1.45; }
 dialog.choose .ask-input { width: 100%; box-sizing: border-box; margin: 0 0 14px; text-align: left; }
 .choose-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .steps .tag { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; font-size: 10px; line-height: 14px; vertical-align: 1px; }
+
+/* ---------- phone: each step is a card instead of a table row ---------- */
+@media (max-width: 700px) {
+  /* 16px or more: iPhones zoom in on a smaller field when it is tapped */
+  .box, .fld select, .actions select, .steps input.ci, .steps select.cs, #proto-name, #proto-remark { font-size: 16px; }
+  .box, .fld select, .actions select, .btn { height: 34px; }
+  .box { width: 72px; }
+  table.steps { display: block; min-width: 0; }
+  .steps colgroup, .steps thead { display: none; }
+  .steps tbody { display: block; }
+  .steps tr { display: block; position: relative; }
+  .steps td { display: block; height: auto !important; border: 0 !important; padding: 0; white-space: normal; overflow: visible; }
+  .steps td.gut, .steps td.na, .steps tr:not(.selected) td.unset, .steps tr:not(.selected) td.acts, .steps td.first.one { display: none; }
+  .steps tr.step {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px;
+    padding: 8px 4px 10px calc(30px + var(--d) * 12px); border-top: 1px solid var(--line);
+  }
+  /* inside a loop: a line down the left side, up to its Repeat */
+  .steps tr.step::before { content: ''; position: absolute; left: 26px; top: -1px; bottom: 0; width: calc(var(--d) * 12px - 4px); max-width: calc(var(--d) * 4px); background: #d8d8d8; }
+  .steps tr.selected { background: var(--wash); }
+  .steps tr.step:hover td, .steps tr.selected td, .steps tr.selected:hover td { background: none; }
+  .steps tr.selected td.stat { box-shadow: none; }
+  .steps td.idx { position: absolute; left: 0; width: 20px; top: 15px; }
+  .steps td.stat { position: absolute; left: 4px; width: 16px; top: 34px; }
+  .steps td.name { grid-column: 1 / -1; padding: 0 70px 0 0 !important; min-height: 34px; display: flex; align-items: center; }
+  .steps select.cs, .steps input.ci { height: 34px; }
+  .steps select.cs-type { max-width: 220px; }
+  .steps td[data-l]::before { content: attr(data-l); display: block; font: 11.5px var(--sans); color: var(--muted); }
+  .steps td.fv, .steps td.lbl { min-width: 0; }
+  .steps input.ci, .steps input.ci.ci-time, .steps input.ci.ci-cap { width: 88px; border-color: var(--line); background: #fff; margin-left: 0; }
+  .steps input.ci.ci-time { width: 116px; }
+  .steps input.ci.ci-label { width: 100%; }
+  .steps input.ci.ci-n { width: 72px; }
+  .steps td.sim { font-size: 12.5px; align-self: center; }
+  .steps td.sim.num:not(.first) { grid-column: 1; }
+  .steps td.sim.num:not(.first)::before { content: 'takes '; }
+  .steps td.sim:not(.num)::before { content: 'ended by '; }
+  .steps td.sim:has(.dash) { display: none; }
+  .steps.with-raw td.name .sub { margin: 0 0 0 8px; }
+  .steps .at { float: none; display: block; margin: 0; }
+  .phead { height: auto; min-height: 26px; flex-wrap: wrap; padding-bottom: 4px; }
+  .phead .faint.small { display: none; }
+  .steps td.first { position: absolute; right: 4px; top: 17px; }
+  .steps td.first::before { content: 'runs '; }
+  .steps tr.loop td.loopspec { grid-column: 1 / -1; }
+  .steps tr.loop td.sim:not(.num) { display: none; }
+  .steps td.acts { grid-column: 1 / -1; text-align: left; }
+  .steps td.acts button { width: 40px; height: 38px; font-size: 18px; visibility: visible; }
+  .steps td.acts button.wide { width: auto; font-size: 14px; padding: 0 10px 0 0; }
+  .steps tr.note, .steps tr.saf { padding: 0 4px 8px 30px; }
+  .steps tr.note td, .steps tr.saf td { display: none; border: 0 !important; }
+  .steps tr.note td.note-msg, .steps tr.saf td.saf-edit { display: block; height: auto; padding: 0; }
+  .steps td.saf-edit label { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; }
+  .steps td.saf-edit label input.ci { margin-left: auto; }
+  .steps td.saf-edit > .link, .steps td.saf-edit > .faint { display: inline-block; margin: 8px 0 0; }
+  .steps tr.add { border-top: 1px solid var(--line); padding: 10px 0; }
+  .steps tr.add td:first-child { display: none; }
+  .steps tr.add td { line-height: 2.2; }
+}

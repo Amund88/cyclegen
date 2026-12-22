@@ -164,11 +164,11 @@ function renderView(v) {
   renderGlobalNotes($(`#gnotes-${v}`), S.issues, fileWarn);
 
   // The table only depends on these; if none changed, only the selection did.
-  const key = [p, S.version ?? 0, S.sim, S.issues, cellOf(v), I.file];
+  const key = [p, S.version ?? 0, S.sim, S.issues, cellOf(v), I.file, editable ? B.safetyOpen : null];
   const tableEl = $(`#table-${v}`);
   if (S.tableKey && key.every((x, k) => x === S.tableKey[k])) updateSelection(tableEl, p.steps, S.selected);
   else {
-    renderTable(tableEl, { protocol: p, sim: S.sim, issues: S.issues, selected: S.selected, cell: cellOf(v), editable, file: editable ? null : I.file });
+    renderTable(tableEl, { protocol: p, sim: S.sim, issues: S.issues, selected: S.selected, cell: cellOf(v), editable, safetyOpen: editable ? B.safetyOpen : null, file: editable ? null : I.file });
     S.tableKey = key;
   }
 

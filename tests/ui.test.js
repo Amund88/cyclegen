@@ -402,4 +402,51 @@ describe('app', () => {
     await tick();
     expect(B.protocol.name).toBe('bts-check');
   });
+
+  it('edits the safety limits of one step in the table', async () => {
+    const { B, state } = app.state;
+    state.tab = 'build';
+    app.edits.replaceProtocol({ ...B.protocol, exportFormat: 'bts7', safety: { vUpper: 4.25, vLower: 2.4, cUpper: 2 }, steps: [{ id: 'q1', type: 'CC_Chg', rate: 0.5, volt: 4.2 }, { id: 'q2', type: 'CC_DChg', rate: 0.5, volt: 2.5 }] });
+    await tick();
+    document.querySelector('[data-id="q1"] [data-act="safety"]').click();
+    const set = async (key, v) => { const el = document.querySelector(`#f-q1-${key}`); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); await tick(); };
+    await set('vUpper', '4.3');
+    expect(B.protocol.steps[0].safety).toEqual({ vUpper: 4.3, vLower: 2.4, cUpper: 2 });
+    expect(B.protocol.steps[1].safety).toBeUndefined();
+    await set('vLower', '');
+    expect(B.protocol.steps[0].safety.vLower).toBeNull();
+    await set('cUpper', '-1');
+    expect(toastText()).toMatch(/above 0/);
+    expect(B.protocol.steps[0].safety.cUpper).toBe(2);
+    const { exportFiles } = await import('../src/neware/format.js');
+    const xml = exportFiles(B.protocol, state.cell)[0].xml;
+    expect([...xml.matchAll(/<Upper Is_Select="1" Value="(\d+)" \/>\s*<Lower/g)].map((m) => m[1]).slice(0, 1)).toEqual(['43000']);
+    // back to the protocol's values: the step follows the Safety row again
+    await set('vUpper', '4.25');
+    await set('vLower', '2.4');
+    expect(B.protocol.steps[0].safety).toBeUndefined();
+  });
+
+  it('offers to move voltages and safety limits when the chemistry changes', async () => {
+    const { B, state } = app.state;
+    await app.edits.updateCell({ capacityAh: state.cell.capacityAh });
+    state.cell = { ...state.cell, chemistry: 'NMC', vMin: 2.5, vMax: 4.2 };
+    app.edits.replaceProtocol(buildFormation(state.cell));
+    await tick();
+    const before = JSON.stringify(B.protocol);
+    const pick = async (k) => { globalThis.answers.push(k); change('#c-chemistry', 'LFP'); await tick(); };
+    await pick(2); // Cancel
+    expect([state.cell.chemistry, JSON.stringify(B.protocol)]).toEqual(['NMC', before]);
+    expect(document.querySelector('#c-chemistry').value).toBe('NMC');
+    await pick(1); // only the cell
+    expect([state.cell.vMax, JSON.stringify(B.protocol)]).toEqual([3.65, before]);
+    app.edits.actions.undo();
+    await tick();
+    await pick(0);
+    expect(B.protocol.safety).toMatchObject({ vUpper: 3.7, vLower: 2.4 });
+    expect(Math.max(...B.protocol.steps.map((s) => s.volt ?? 0))).toBe(3.65);
+    expect(B.protocol.steps[0].safety).toMatchObject({ vUpper: 3.7, vLower: null });
+    app.edits.actions.undo(); // one step back for cell and protocol together
+    expect([state.cell.chemistry, JSON.stringify(B.protocol)]).toEqual(['NMC', before]);
+  });
 });

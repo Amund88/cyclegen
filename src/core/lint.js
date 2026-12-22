@@ -11,6 +11,7 @@ const V_TOL = 0.005;
 const SAFETY_MARGIN = 0.03;
 const IMMEDIATE_S = 1;
 const V_OUT = 0.02; // a simulated voltage this far outside the cell window is reported
+const FRESH_C = 0.2; // twice the fast end of the usual first charge (C/20 to C/10)
 const V_CHEM = 0.3; // high-voltage variants of a chemistry stay within this
 
 const socPct = (soc) => `${Math.round(Math.max(0, soc) * 100)} %`;
@@ -96,6 +97,13 @@ export function lint(protocol, cell, sim) {
     else if (s.time > 0 && s.time < 1) add('warn', 'tiny-time', `${label(i)}: time limit ${s.time}s is shorter than a second.`, at);
     if (s.cap > 1.05) add('warn', 'cap-large', `${label(i)}: capacity limit is ${(s.cap * 100).toFixed(0)} % of nominal.`, at);
   });
+
+  // A fresh cell at 0 V: the first charge forms the SEI and is normally slow.
+  if (cell.startEmpty) {
+    const from = Math.max(0, steps.findIndex((s) => s.id === protocol.startId));
+    const i = steps.findIndex((s, k) => k >= from && isCurrentStep(s.type));
+    if (i >= 0 && isCharge(steps[i].type) && steps[i].rate > FRESH_C + 1e-9) add('warn', 'fresh-fast', `${label(i)}: a fresh cell at 0 V gets its first charge at ${fmtRate(steps[i].rate)}. Published formation protocols mostly use C/20 to C/10; faster can plate lithium. Add a slow precharge, or untick "0 V (fresh cell)" if the cell is already formed.`, { stepIndex: i });
+  }
 
   const cp = steps.map((s, i) => (isPower(s.type) ? i + 1 : 0)).filter(Boolean);
   if (cp.length) add('warn', 'cp-no-export', `Step${cp.length > 1 ? 's' : ''} ${cp.join(', ')}: ${CP_NO_EXPORT}`, { stepIndex: cp[0] - 1 });

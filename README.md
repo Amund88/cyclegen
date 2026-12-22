@@ -70,6 +70,12 @@ in the table and on the time axis; labels are not part of the Neware file.
 optional charge pulse. These are ordinary CC steps with a time limit; the pulses and the rests right after them record
 every 0.1 s (adjustable, check what your tester can do) while the rest of the test records at the normal interval.
 
+**Safety limits per step.** The Safety button on a row opens that step's lower, upper and current limits. They start as
+the protocol's; once one is changed the step keeps its own set, until it is equal to the protocol's again.
+
+**Another voltage window.** Changing the chemistry or the window offers to move the voltages and safety limits that
+followed the old one (top, bottom, 0 V precharge target, limits up to 0.3 V outside). Other voltages are listed, not changed.
+
 **Save plan** (next to Undo) stores the whole plan as a `.json` file, with labels, cell and start state, which a step file
 can't hold. Import opens it again. The app also keeps the current plan and its undo steps over a reload, per browser tab.
 
@@ -132,6 +138,7 @@ opened in this folder; its test cases are in `.claude/skills/neware-protocol/eva
 Static, from the step list:
 
 - Charge voltage above the cell max, discharge cutoff below the cell min, rates above the cell's max C.
+- A fresh cell at 0 V whose first charge is faster than C/5 (published formation protocols mostly use C/20 to C/10).
 - Safety limits at or inside the charge/discharge voltages (trips at the end of every charge), or only a few mV
   outside them; no safety limits at all; current safety at or below a programmed current.
 - CC-CV stop current ≥ CC current; steps with no end condition; CC steps with no cutoff voltage.

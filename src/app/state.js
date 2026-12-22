@@ -21,7 +21,7 @@ export const state = {
   pulse: { ...PULSE_DEFAULTS },
   build: {
     protocol: emptyProtocol(), version: 0, selected: new Set(), anchor: null, sim: null, issues: [],
-    undo: [], redo: [], lintedFor: null, detailPass: 1, wrapCount: '10',
+    safetyOpen: null, undo: [], redo: [], lintedFor: null, detailPass: 1, wrapCount: '10',
   },
   inspect: {
     file: null, fileName: '', protocol: null, sim: null, issues: [], selected: new Set(), error: '', detailPass: 1,

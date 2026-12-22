@@ -4,7 +4,6 @@ import { CHEMISTRIES } from '../core/cell.js';
 import { cloneProtocol, emptyProtocol } from '../core/protocol.js';
 import { EXAMPLES, safetyFor } from '../core/examples.js';
 import { toNum } from '../core/format.js';
-import { parseRate } from '../ui/describe.js';
 import { writeNeware } from '../neware/format.js';
 import {
   state, B, I, viewState, save, selIdxOf, selectedIndices, selectIds,
@@ -14,7 +13,7 @@ import { render, rerender, renderRunInfo, renderDetail } from './render.js';
 import { pickStep, pickIssue } from './selection.js';
 import { simulateBuild, simulateInspect, openFileText } from './simulation.js';
 import {
-  actions, commit, commitInput, countOf, parseAh, updateCell, setStart, replaceProtocol,
+  actions, commit, commitInput, countOf, parseAh, parseSafety, updateCell, setStart, replaceProtocol,
 } from './edits.js';
 import { readFile, importToBuild, exportBuild, savePlan } from './files.js';
 import { readFormPanel } from './formation.js';
@@ -83,16 +82,9 @@ function wireCellRow() {
     updateCell({ [inp.dataset.cell]: v });
   }));
   document.querySelectorAll('[data-safety]').forEach((inp) => inp.addEventListener('change', () => {
-    const t = inp.value.trim();
-    const key = inp.dataset.safety;
-    const v = key === 'cUpper' ? parseRate(t, state.cell.capacityAh) : toNum(t.replace(/\s*v$/i, ''));
-    // The lower limit may be below 0 V (BTS files use it for a cell at 0 V); the others can't.
-    if (t !== '' && !(key === 'vLower' ? Number.isFinite(v) : v > 0)) {
-      toast(key === 'cUpper' ? 'Current safety: a C-rate or a current above 0 (2, C/2, 10A), or empty for off.' : 'Enter a voltage, or leave empty for off.', 'error');
-      rerender();
-      return;
-    }
-    actions.setSafety(key, t === '' ? null : v);
+    const r = parseSafety(inp.dataset.safety, inp.value);
+    if (!r.ok) { toast(r.msg, 'error'); rerender(); return; }
+    actions.setSafety(inp.dataset.safety, r.value);
   }));
   document.querySelectorAll('[data-record]').forEach((inp) => inp.addEventListener('change', () => {
     const t = inp.value.trim();
@@ -139,6 +131,7 @@ function wireView(v) {
         const id = act.closest('tr[data-id]').dataset.id;
         if (act.dataset.act === 'up') actions.move(id, -1);
         if (act.dataset.act === 'down') actions.move(id, 1);
+        if (act.dataset.act === 'safety') { actions.toggleSafety(id); return; }
         if (act.dataset.act === 'dup') { selectIds([id]); actions.duplicateSelection(); }
         if (act.dataset.act === 'del') { selectIds([id]); actions.deleteSelection(); }
         return;
