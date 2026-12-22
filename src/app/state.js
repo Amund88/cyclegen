@@ -6,6 +6,8 @@ import { emptyProtocol, STEP_TYPES } from '../core/protocol.js';
 import { FORMATION_DEFAULTS, PULSE_DEFAULTS } from '../core/examples.js';
 
 const STORE_KEY = 'cyclegen.v3';
+const UNDO_KEY = 'cyclegen.undo';
+const UNDO_CHARS = 1e6; // undo steps kept over a reload, newest first, up to this size
 
 export const state = {
   tab: 'build',
@@ -69,7 +71,14 @@ function loadProtocol(raw) {
 // Returns true when a saved protocol was restored.
 export function load() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
+    // This tab's own state first: another tab may have saved its plan since.
+    let own = null;
+    try { own = sessionStorage.getItem(STORE_KEY); } catch { /* not available */ }
+    const saved = JSON.parse(own ?? localStorage.getItem(STORE_KEY) ?? 'null');
+    try {
+      const undo = own ? JSON.parse(sessionStorage.getItem(UNDO_KEY) ?? '[]') : [];
+      if (Array.isArray(undo)) B.undo = undo.filter((x) => typeof x === 'string');
+    } catch { /* no undo history */ }
     if (saved?.cell) state.cell = loadCell(saved.cell);
     if (saved?.options) state.options = { ...state.options, ...saved.options };
     if (saved?.formation) state.formation = { ...state.formation, ...saved.formation };
@@ -86,11 +95,20 @@ export function load() {
   return false;
 }
 export function save() {
+  const text = JSON.stringify({
+    cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation, pulse: state.pulse, compress: state.compress,
+  });
+  try { localStorage.setItem(STORE_KEY, text); } catch { /* storage unavailable */ }
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({
-      cell: state.cell, protocol: B.protocol, options: state.options, formation: state.formation, pulse: state.pulse, compress: state.compress,
-    }));
-  } catch { /* storage unavailable */ }
+    sessionStorage.setItem(STORE_KEY, text);
+    const keep = [];
+    let size = 0;
+    for (let k = B.undo.length - 1; k >= 0 && (size += B.undo[k].length) <= UNDO_CHARS; k -= 1) keep.unshift(B.undo[k]);
+    sessionStorage.setItem(UNDO_KEY, JSON.stringify(keep));
+  } catch {
+    // Never leave an older plan behind: it would win over the saved one on a reload.
+    try { sessionStorage.removeItem(STORE_KEY); sessionStorage.removeItem(UNDO_KEY); } catch { /* not available */ }
+  }
 }
 
 // Where the simulated cell starts belongs to the protocol (or opened file), not

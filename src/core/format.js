@@ -16,6 +16,20 @@ export function fmtDuration(seconds, { precise = false, parts: maxParts = 2 } = 
   return parts.join(' ');
 }
 
+// A time limit exactly as the file holds it (whole ms), in a form parseDuration reads back.
+export function exactDuration(seconds) {
+  let ms = Math.round(seconds * 1000);
+  const parts = [];
+  for (const [u, n] of [['d', 86400000], ['h', 3600000], ['m', 60000]]) {
+    if (ms >= n) { parts.push(`${Math.floor(ms / n)}${u}`); ms %= n; }
+  }
+  if (ms > 0) parts.push(`${ms / 1000}s`);
+  return parts.join(' ') || `${seconds}s`;
+}
+
+// A voltage with at least `min` decimals, and more only when it has them (the file holds 0.1 mV).
+export const voltText = (v, min) => { const r = +v.toFixed(4); return r === +r.toFixed(min) ? r.toFixed(min) : String(r); };
+
 // Accepts "1h30m", "90m", "45 s", "2d", "1:30:00" (h:m:s) or plain seconds.
 // "1:30" is rejected: it reads as 1 h 30 min to some and 1 min 30 s to others.
 export function parseDuration(text) {
@@ -29,8 +43,8 @@ export function parseDuration(text) {
     const parts = str.split(':').map(Number);
     return parts.reduce((acc, p) => acc * 60 + p, 0);
   }
-  const re = /(\d+(?:\.\d+)?)\s*(min|sec|d|h|m|s)/g;
-  const scale = { d: 86400, h: 3600, m: 60, min: 60, s: 1, sec: 1 };
+  const re = /(\d+(?:\.\d+)?)\s*(d|h|m|s)(?:(?<=d)ays?|(?<=h)(?:ours?|rs?)|(?<=m)in(?:utes?|s)?|(?<=s)ec(?:onds?|s)?)?(?![a-z])/g;
+  const scale = { d: 86400, h: 3600, m: 60, s: 1 };
   let total = 0;
   let consumed = '';
   let match;

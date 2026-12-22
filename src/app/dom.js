@@ -15,7 +15,9 @@ export function toast(msg, kind = '') {
   t.className = `toast ${kind}`;
   t.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 4200);
+  // long messages (file warnings) stay long enough to read; a click closes any of them
+  t.onclick = () => { t.hidden = true; };
+  toast.timer = setTimeout(() => { t.hidden = true; }, Math.min(45000, 4200 + 60 * Math.max(0, String(msg).length - 70)));
 }
 
 // A small modal with labelled choices (window.confirm only offers OK/Cancel).
@@ -117,12 +119,12 @@ export function buildLayout(root) {
       <button data-tab="inspect">Inspect</button>
     </nav>
     <div class="actions" id="actions-build">
-      <select id="example" aria-label="Load example"><option value="">Load example…</option>
+      <select id="example" aria-label="Load example"><option value="">New / example…</option><option value="empty">New empty protocol</option>
         ${Object.entries(EXAMPLES).filter(([k]) => k !== 'buggy').map(([k, e]) => `<option value="${k}">${esc(e.label)}</option>`).join('')}</select>
       <select id="library" aria-label="Protocol library (protocols/ folder)" hidden></select>
       <button class="btn" id="btn-save-lib" hidden>Save to library</button>
       <button class="btn" id="btn-saveas-lib" hidden title="Save under a new name; the protocol it came from stays as it is">Save as…</button>
-      <button class="btn" id="btn-import">Import XML</button>
+      <button class="btn" id="btn-import">Import</button>
       <select id="export-mode" aria-label="Export with pauses" hidden><option value="single">One file</option><option value="split">Split at pauses</option></select>
       <select id="export-format" aria-label="File format"><option value="bts7">BTS 7 file</option><option value="bts8">BTS 8 file (trial)</option></select>
       <button class="btn primary" id="btn-export">Export XML</button>
@@ -137,10 +139,10 @@ export function buildLayout(root) {
     <label class="fld"><span>Chemistry</span><select id="c-chemistry">${chemOptions}</select></label>
     <label class="fld"><span>Capacity</span><input class="box" id="c-capacityAh" data-cell="capacityAh"><i>Ah</i></label>
     <span class="fld"><span>Window</span><input class="box" id="c-vMin" data-cell="vMin" aria-label="Min voltage"><i>–</i><input class="box" id="c-vMax" data-cell="vMax" aria-label="Max voltage"><i>V</i></span>
-    <span class="fld"><span>Safety</span><input class="box" id="s-vLower" data-safety="vLower" placeholder="off" aria-label="Safety lower"><i>/</i><input class="box" id="s-vUpper" data-safety="vUpper" placeholder="off" aria-label="Safety upper"><i>V</i><input class="box" id="s-cUpper" data-safety="cUpper" placeholder="off" aria-label="Safety max current"><i>C</i><span class="faint small" id="safety-note"></span></span>
+    <span class="fld"><span>Safety</span><input class="box" id="s-vLower" data-safety="vLower" placeholder="off" aria-label="Safety lower"><i>/</i><input class="box" id="s-vUpper" data-safety="vUpper" placeholder="off" aria-label="Safety upper"><i>V</i><input class="box" id="s-cUpper" data-safety="cUpper" placeholder="off" aria-label="Safety max current" title="A C-rate, or a current such as 10A"><i>C</i><span class="faint small" id="safety-note"></span></span>
     <span class="fld"><span>Start</span><input class="box" id="c-start" aria-label="Start SOC"><i>% SOC</i>
       <label class="check"><input type="checkbox" id="c-startEmpty"> 0 V (fresh cell)</label><span class="faint small" id="start-note"></span></span>
-    <button class="link" id="btn-model">Model ▾</button>
+    <button class="link" id="btn-model">More ▾</button>
   </div>
   <div class="cellrow more" id="morerow" hidden>
     <label class="fld"><span>Max charge</span><input class="box" id="c-maxChargeC" data-cell="maxChargeC"><i>C</i></label>
@@ -161,6 +163,6 @@ export function buildLayout(root) {
       <div id="inspect-body" hidden><section class="cmp" id="compare" hidden></section>${viewHtml('inspect')}</div>
     </section>
   </main>
-  <input type="file" id="file" accept=".xml,.ndax,text/xml,application/xml,application/zip,application/octet-stream" hidden>
+  <input type="file" id="file" accept=".xml,.ndax,.json,application/json,text/xml,application/xml,application/zip,application/octet-stream" hidden>
   <div class="toast" id="toast" hidden></div>`;
 }

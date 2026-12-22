@@ -1,9 +1,10 @@
 // All event wiring: top bar, cell row, the two views, keyboard, formation panel, file drop.
 
 import { CHEMISTRIES } from '../core/cell.js';
-import { cloneProtocol } from '../core/protocol.js';
-import { EXAMPLES } from '../core/examples.js';
+import { cloneProtocol, emptyProtocol } from '../core/protocol.js';
+import { EXAMPLES, safetyFor } from '../core/examples.js';
 import { toNum } from '../core/format.js';
+import { parseRate } from '../ui/describe.js';
 import { writeNeware } from '../neware/format.js';
 import {
   state, B, I, viewState, save, selIdxOf, selectedIndices, selectIds,
@@ -13,9 +14,9 @@ import { render, rerender, renderRunInfo, renderDetail } from './render.js';
 import { pickStep, pickIssue } from './selection.js';
 import { simulateBuild, simulateInspect, openFileText } from './simulation.js';
 import {
-  actions, commit, commitInput, updateCell, setStart, replaceProtocol,
+  actions, commit, commitInput, countOf, parseAh, updateCell, setStart, replaceProtocol,
 } from './edits.js';
-import { readFile, importToBuild, exportBuild } from './files.js';
+import { readFile, importToBuild, exportBuild, savePlan } from './files.js';
 import { readFormPanel } from './formation.js';
 import { readPulsePanel } from './pulse.js';
 import { wireLibrary } from './library.js';
@@ -31,6 +32,12 @@ function wireTopBar() {
     const key = e.target.value;
     const ex = EXAMPLES[key];
     e.target.value = '';
+    if (key === 'empty') {
+      state.showPulse = false; state.showFormation = false;
+      replaceProtocol({ ...emptyProtocol(), safety: safetyFor(state.cell) });
+      toast('New empty protocol. Undo goes back to the previous one.');
+      return;
+    }
     if (!ex) return;
     if (key === 'pulse') { state.showPulse = true; state.showFormation = false; render(); $('#pp-socStepPct')?.focus(); return; }
     state.showPulse = false;
@@ -70,15 +77,22 @@ function wireCellRow() {
     updateCell({ chemistry: e.target.value, vMax: c.vMax, vMin: c.vMin });
   });
   document.querySelectorAll('[data-cell]').forEach((inp) => inp.addEventListener('change', () => {
-    const v = toNum(inp.value) / Number(inp.dataset.scale || 1);
+    const ah = inp.dataset.cell === 'capacityAh' ? parseAh(inp.value) : NaN;
+    const v = ah > 0 ? ah : toNum(inp.value) / Number(inp.dataset.scale || 1);
     if (inp.value.trim() === '' || !Number.isFinite(v)) { toast('Enter a number.', 'error'); rerender(); return; }
     updateCell({ [inp.dataset.cell]: v });
   }));
   document.querySelectorAll('[data-safety]').forEach((inp) => inp.addEventListener('change', () => {
     const t = inp.value.trim();
-    const v = toNum(t);
-    if (t !== '' && !Number.isFinite(v)) { toast('Enter a number, or leave empty for off.', 'error'); rerender(); return; }
-    commit((p) => { p.safety = { ...p.safety, [inp.dataset.safety]: t === '' ? null : v }; });
+    const key = inp.dataset.safety;
+    const v = key === 'cUpper' ? parseRate(t, state.cell.capacityAh) : toNum(t.replace(/\s*v$/i, ''));
+    // The lower limit may be below 0 V (BTS files use it for a cell at 0 V); the others can't.
+    if (t !== '' && !(key === 'vLower' ? Number.isFinite(v) : v > 0)) {
+      toast(key === 'cUpper' ? 'Current safety: a C-rate or a current above 0 (2, C/2, 10A), or empty for off.' : 'Enter a voltage, or leave empty for off.', 'error');
+      rerender();
+      return;
+    }
+    actions.setSafety(key, t === '' ? null : v);
   }));
   document.querySelectorAll('[data-record]').forEach((inp) => inp.addEventListener('change', () => {
     const t = inp.value.trim();
@@ -113,8 +127,11 @@ function wireView(v) {
       return;
     }
     const note = t.closest('[data-issue]');
-    if (note) { pickIssue(v, viewState(v).issues[Number(note.dataset.issue)]); return; }
+    if (note && !t.closest('[data-plansafety]')) { pickIssue(v, viewState(v).issues[Number(note.dataset.issue)]); return; }
     if (v === 'build') {
+      const own = t.closest('[data-plansafety]');
+      if (own) { actions.useProtocolSafety(own.dataset.plansafety); return; }
+      if (t.closest('#btn-saveplan')) { savePlan(); return; }
       const add = t.closest('[data-add]');
       if (add) { actions.insertAfterSelection(add.dataset.add); return; }
       const act = t.closest('[data-act]');
@@ -127,8 +144,8 @@ function wireView(v) {
         return;
       }
       if (t.closest('#btn-wrap')) {
-        const n = toNum($('#wrap-count').value);
-        if (!(Number.isInteger(n) && n >= 1)) { toast('Repeat count: a whole number ≥ 1.', 'error'); return; }
+        const n = countOf($('#wrap-count').value);
+        if (!(n >= 1)) { toast('Repeat count: a whole number ≥ 1, without a comma or point.', 'error'); return; }
         actions.wrapLoop(n);
         return;
       }
@@ -209,9 +226,13 @@ function wireView(v) {
 function wireKeys() {
   document.addEventListener('keydown', (e) => {
     if (state.tab !== 'build') return;
-    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+    const a = document.activeElement;
+    const inField = /^(INPUT|SELECT|TEXTAREA)$/.test(a?.tagName);
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    // Undo and redo also work from a field whose text is unchanged: there is nothing to undo in it.
+    const typing = inField && !(mod && (k === 'z' || k === 'y') && a.closest('#view-build, .cellrow') && !a.closest('.formpanel')
+      && (a.tagName === 'SELECT' || a.type === 'checkbox' || a.value === a.dataset.orig));
     if (mod && k === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) actions.redo(); else actions.undo(); return; }
     if (mod && k === 'y' && !typing) { e.preventDefault(); actions.redo(); return; }
     if (typing) return;
@@ -265,16 +286,18 @@ function wirePulsePanel() {
   });
 }
 
-// Drop a file anywhere on the Inspect view.
+// Drop a file anywhere: Build imports it, Inspect opens it.
 function wireDrop() {
-  const insp = $('#view-inspect');
-  insp.addEventListener('dragover', (e) => { e.preventDefault(); $('#drop').classList.add('over'); });
-  insp.addEventListener('dragleave', (e) => { if (!insp.contains(e.relatedTarget)) $('#drop').classList.remove('over'); });
-  insp.addEventListener('drop', (e) => {
+  const box = $('#drop');
+  const hasFile = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files') || !!e.dataTransfer?.files?.length;
+  document.addEventListener('dragover', (e) => { if (hasFile(e)) { e.preventDefault(); box.classList.add('over'); } });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) box.classList.remove('over'); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFile(e)) return;
     e.preventDefault();
-    $('#drop').classList.remove('over');
+    box.classList.remove('over');
     const f = e.dataTransfer.files[0];
-    if (f) readFile(f, openFileText);
+    if (f) readFile(f, state.tab === 'inspect' ? openFileText : importToBuild);
   });
 }
 

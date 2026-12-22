@@ -61,14 +61,19 @@ with the Build protocol** checks that the step file on the tester is the one you
 ended a step is judged from its last values; only the three-table `.ndax` layout (ndc version 11 and 14) is read; the
 older `.nda` is not. The binary layout follows [NewareNDA](https://github.com/Solid-Energy-Systems/NewareNDA)'s reader.
 
-**Formation** (Load example → Formation…): wetting rest, optional precharge from 0 V (lower voltage protection
+**Formation** (New / example → Formation…): wetting rest, optional precharge from 0 V (lower voltage protection
 off only until the cell is precharged), initial charge, formation CC-CV, aging for N days at a chosen SOC,
 optional **degassing**, capacity check cycles and a storage SOC. Steps get labels (Wetting, Aging, …) that show
 in the table and on the time axis; labels are not part of the Neware file.
 
-**Pulse resistance** (Load example → Pulse resistance…): full charge, then at each SOC a rest, a discharge pulse and an
+**Pulse resistance** (New / example → Pulse resistance…): full charge, then at each SOC a rest, a discharge pulse and an
 optional charge pulse. These are ordinary CC steps with a time limit; the pulses and the rests right after them record
 every 0.1 s (adjustable, check what your tester can do) while the rest of the test records at the normal interval.
+
+**Save plan** (next to Undo) stores the whole plan as a `.json` file, with labels, cell and start state, which a step file
+can't hold. Import opens it again. The app also keeps the current plan and its undo steps over a reload, per browser tab.
+
+**Numbers.** A decimal comma works (`0,5`). `1,500mA` is refused, because it could mean 1.5 or 1500.
 
 **Constant power** (CP charge / CP discharge) steps take watts. They are simulated and checked, including the current they
 reach at low voltage and a power the cell cannot deliver, but **not exported**: Neware step files have a `Pow` field, and

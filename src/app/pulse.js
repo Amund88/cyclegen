@@ -14,7 +14,8 @@ const shown = (k) => (RATES.includes(k) && state.pulse[k] > 0 ? fmtRate(state.pu
 export function renderPulsePanel() {
   const el = $('#pulsepanel');
   el.hidden = !(state.showPulse && state.tab === 'build');
-  if (el.hidden) { el.dataset.built = ''; return; }
+  if (!state.showPulse) { el.dataset.built = ''; return; }
+  if (el.hidden) return; // another tab: what is typed stays
   if (el.dataset.built) return; // never wipe what is being typed
   el.dataset.built = '1';
   const box = (k) => `<input class="box" id="pp-${k}" value="${esc(shown(k))}" style="width:52px">`;

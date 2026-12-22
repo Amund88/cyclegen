@@ -1,6 +1,8 @@
 // Reading step files from disk and exporting the built protocol.
 
 import { inferStart, cloneProtocol } from '../core/protocol.js';
+import { specToProtocol, protocolToSpec, SpecError } from '../agent/spec.js';
+import { toAscii } from '../core/format.js';
 import { lint, cellMismatch } from '../core/lint.js';
 import { simulate } from '../core/simulate.js';
 import { readNdax } from '../neware/ndax.js';
@@ -32,8 +34,8 @@ export function readFile(file, then) {
   reader.readAsArrayBuffer(file);
 }
 
-function download(text, name) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/xml' }));
+function download(text, name, type = 'application/xml') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -41,7 +43,30 @@ function download(text, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// The whole plan as a spec file (the format the library and the command line use): unlike a
+// step file it keeps labels, the cell and the start state.
+export function savePlan() {
+  const p = B.protocol;
+  if (!p.steps.length) { toast('Nothing to save yet.', 'error'); return; }
+  const text = `${JSON.stringify(protocolToSpec(p, state.cell), null, 2)}\n`;
+  try { specToProtocol(JSON.parse(text)); } catch (err) { toast(`Can't save the plan: ${err.message}`, 'error'); return; }
+  const name = `${toAscii(p.name || 'protocol').replace(/[^\w.-]+/g, '_')}.json`;
+  download(text, name, 'application/json');
+  toast(`Saved ${name}. Import opens it again.`);
+}
+function openPlan(text, name) {
+  let spec;
+  try { spec = JSON.parse(text); } catch { toast(`${name} is not a plan saved from this app.`, 'error'); return; }
+  try {
+    const { protocol, cell, notes } = specToProtocol(spec);
+    protocol.exportFormat ??= 'bts7'; // as saved, not the draft's
+    replaceProtocol(protocol, { cell: { ...state.cell, ...cell } });
+    toast(`Opened ${name} (${cell.chemistry} ${cell.capacityAh} Ah). Undo goes back to the previous protocol.${notes.length ? ` ${notes.join(' ')}` : ''}`);
+  } catch (err) { toast(`${name}: ${err instanceof SpecError ? err.problems.join(' ') : err.message}`, 'error'); }
+}
+
 export function importToBuild(text, name) {
+  if (/\.json$/i.test(name)) { openPlan(text, name); return; }
   try {
     const file = readNeware(text);
     const p = fileToProtocol(file, state.cell.capacityAh, name.replace(/\.(xml|ndax)$/i, ''));

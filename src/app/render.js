@@ -5,7 +5,7 @@ import { FRESH_SOC } from '../core/cell.js';
 import { STEP_TYPES } from '../core/protocol.js';
 import { summarize } from '../core/lint.js';
 import { compressSim } from '../core/compress.js';
-import { fmtDuration, escapeHtml as esc } from '../core/format.js';
+import { fmtDuration, fmtAmps, voltText, escapeHtml as esc } from '../core/format.js';
 import { renderTable, renderGlobalNotes, updateSelection, glyph } from '../ui/table.js';
 import { compareHtml } from '../ui/compare.js';
 import { protocolAsFiles } from '../neware/format.js';
@@ -91,8 +91,8 @@ function renderCellRow() {
   const set = (id, val) => { const n = $(id); if (n && document.activeElement !== n) { n.value = val; n.dataset.orig = val; } };
   $('#c-chemistry').value = c.chemistry;
   set('#c-capacityAh', +c.capacityAh.toFixed(4));
-  set('#c-vMin', c.vMin.toFixed(2));
-  set('#c-vMax', c.vMax.toFixed(2));
+  set('#c-vMin', voltText(c.vMin, 2));
+  set('#c-vMax', voltText(c.vMax, 2));
   const st = startOf(state.tab);
   set('#c-start', +(st.soc * 100).toFixed(1));
   $('#c-start').disabled = !!st.empty || (state.tab === 'inspect' && !I.protocol);
@@ -107,16 +107,16 @@ function renderCellRow() {
   set('#c-tau', +c.tau.toFixed(1));
   const sf = p?.safety ?? {};
   const perStep = p?.steps.some((s) => s.safety && s.type !== 'Cycle'); // a loop's own Protect does nothing
-  const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '');
+  const fmt = (v, d) => (Number.isFinite(v) ? voltText(v, d) : '');
   set('#s-vLower', fmt(sf.vLower, 2));
   set('#s-vUpper', fmt(sf.vUpper, 2));
   set('#s-cUpper', Number.isFinite(sf.cUpper) ? String(+sf.cUpper.toFixed(3)) : '');
   for (const id of ['#s-vLower', '#s-vUpper', '#s-cUpper']) $(id).disabled = !editable;
-  $('#safety-note').textContent = !editable && p ? (perStep ? 'from file, per step' : 'from file') : '';
+  $('#safety-note').textContent = !editable && p ? (perStep ? 'from file, per step' : 'from file') : sf.cUpper > 0 ? `= ${fmtAmps(sf.cUpper * c.capacityAh)}` : '';
   const flagged = (viewState(state.tab).issues ?? []).some((x) => x.code === 'safety-at-target' && x.stepIndex == null);
   $('#s-vUpper').classList.toggle('bad-box', flagged);
   $('#morerow').hidden = !state.showModel;
-  $('#btn-model').textContent = state.showModel ? 'Model ▴' : 'Model ▾';
+  $('#btn-model').textContent = state.showModel ? 'More ▴' : 'More ▾';
   $('#record-fields').hidden = !editable;
   set('#r-time', Number.isFinite(B.protocol.record?.time) ? String(B.protocol.record.time) : '');
   set('#r-volt', Number.isFinite(B.protocol.record?.volt) ? String(B.protocol.record.volt) : '');
@@ -138,7 +138,7 @@ function renderStatus(v, S, sum, fileWarn) {
     <span class="grow"></span>
     ${!editable && p.steps.some((x) => x.fromEnd) ? `<label class="check" title="The file has an End step before its last step: the channel stops there. On: simulate as if it were restarted from the next step."><input type="checkbox" id="opt-restart-inspect"${I.restartAfterEnd ? ' checked' : ''}> Simulate as restarted after End</label>` : ''}
     <label class="check"><input type="checkbox" id="opt-safety-${v}"${state.options.ignoreSafety ? ' checked' : ''}> Run past safety trips</label>
-    ${editable ? `<button class="link" id="btn-undo"${B.undo.length ? '' : ' disabled'}>Undo</button><button class="link" id="btn-redo"${B.redo.length ? '' : ' disabled'}>Redo</button>` : ''}`);
+    ${editable ? `<button class="link" id="btn-undo"${B.undo.length ? '' : ' disabled'}>Undo</button><button class="link" id="btn-redo"${B.redo.length ? '' : ' disabled'}>Redo</button><button class="link" id="btn-saveplan" title="Save the whole plan (labels, cell and start state too) as a .json file; Import opens it again">Save plan</button>` : ''}`);
 }
 
 function renderSelbar(v, S, idx) {

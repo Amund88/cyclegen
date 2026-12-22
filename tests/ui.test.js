@@ -5,6 +5,7 @@ import {
   describe, it, expect, beforeAll,
 } from 'vitest';
 import { readFileSync } from 'fs';
+import { buildFormation } from '../src/core/examples.js';
 
 const tick = (ms = 150) => new Promise((r) => { setTimeout(r, ms); });
 let app;
@@ -23,6 +24,7 @@ beforeAll(async () => {
   };
   HTMLDialogElement.prototype.close = function close() { this.dispatchEvent(new Event('close')); };
   localStorage.clear();
+  sessionStorage.clear();
   document.body.innerHTML = '<div id="app"></div><div id="toast" hidden></div>';
   await import('../src/main.js');
   app = {
@@ -243,5 +245,161 @@ describe('app', () => {
     expect(B.protocol.steps[0].power).toBeCloseTo(6 / app.state.state.cell.capacityAh);
     document.querySelector('#btn-export').click();
     expect(document.querySelector('#toast').textContent).toMatch(/not exported/);
+  });
+
+  // ---- second review round ----
+  const change = (sel, v) => { const el = document.querySelector(sel); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); return el; };
+  const toastText = () => document.querySelector('#toast').textContent;
+
+  it('refuses "1,000" as a repeat count instead of writing 1', async () => {
+    const { B } = app.state;
+    change('#example', 'cycleLife');
+    await tick();
+    const loop = B.protocol.steps.find((s) => s.type === 'Cycle');
+    const before = loop.count;
+    const input = document.querySelector(`#f-${loop.id}-count`);
+    for (const [t, want] of [['1,000', before], ['1.000', before], ['1000', 1000]]) {
+      input.value = t;
+      app.edits.commitInput(input);
+      expect(B.protocol.steps.find((s) => s.type === 'Cycle').count).toBe(want);
+    }
+  });
+
+  it('formation steps follow the Safety row, except the limit switched off for them', async () => {
+    const { B } = app.state;
+    app.edits.replaceProtocol(buildFormation(app.state.state.cell));
+    await tick();
+    change('#s-vUpper', '4.3');
+    await tick();
+    change('#s-cUpper', '3A');
+    await tick();
+    const c = 3 / app.state.state.cell.capacityAh;
+    expect(B.protocol.safety).toMatchObject({ vUpper: 4.3, cUpper: c });
+    expect(B.protocol.steps[0].safety).toEqual({ vUpper: 4.3, vLower: null, cUpper: c });
+    change('#s-vLower', '2.3');
+    await tick();
+    expect(B.protocol.steps[0].safety.vLower).toBeNull();
+    document.querySelector(`[data-plansafety="${B.protocol.steps[0].id}"]`).click();
+    await tick();
+    expect(B.protocol.steps[0].safety).toBeUndefined();
+  });
+
+  it('refuses a negative current or upper voltage limit', async () => {
+    const { B } = app.state;
+    const before = { ...B.protocol.safety };
+    for (const sel of ['#s-cUpper', '#s-vUpper']) {
+      change(sel, '-3');
+      expect(toastText()).toMatch(/above 0|voltage/);
+      await tick();
+    }
+    expect(B.protocol.safety).toEqual(before);
+  });
+
+  it('shows times and voltages as they are written', async () => {
+    const { B } = app.state;
+    app.edits.replaceProtocol({ ...B.protocol, safety: { vUpper: 4.255, vLower: 2.4, cUpper: null }, steps: [{ id: 'r1', type: 'Rest', time: 90060 }, { id: 'r2', type: 'Rest', time: 90.5 }, { id: 'r3', type: 'Rest', time: 0.125 }] });
+    await tick();
+    expect(['r1', 'r2', 'r3'].map((id) => document.querySelector(`#f-${id}-time`).value)).toEqual(['1d 1h 1m', '1m 30.5s', '0.125s']);
+    expect(document.querySelector('#s-vUpper').value).toBe('4.255');
+  });
+
+  it('the formation form keeps exact currents, ignores parts that are off, and keeps what is typed', async () => {
+    const { state, B } = app.state;
+    const cap = state.cell.capacityAh;
+    state.cell.capacityAh = 3.5;
+    const open = async () => { change('#example', 'formation'); await tick(); };
+    await open();
+    document.querySelector('#fp-formRate').value = '1.5A';
+    document.querySelector('#fp-wettingH').value = '2d';
+    document.querySelector('#fp-zeroV').checked = false;
+    document.querySelector('#fp-zeroVolt').value = '';
+    state.tab = 'inspect'; app.render.render(); state.tab = 'build'; app.render.render();
+    expect(document.querySelector('#fp-formRate').value).toBe('1.5A');
+    document.querySelector('#fp-create').click();
+    await tick();
+    const rate = () => B.protocol.steps.find((s) => s.label === 'Formation charge').rate;
+    expect(rate()).toBe(1.5 / 3.5);
+    expect(B.protocol.steps[0].time).toBe(2 * 86400);
+    await open();
+    document.querySelector('#fp-create').click();
+    await tick();
+    expect(rate()).toBe(1.5 / 3.5);
+    state.cell.capacityAh = cap;
+  });
+
+  it('starts an empty protocol without the old name, remark or start state', async () => {
+    const { B } = app.state;
+    change('#example', 'empty');
+    await tick();
+    expect(B.protocol.steps).toEqual([]);
+    expect(B.protocol.remark).toBe('');
+    expect(B.protocol.start?.empty).toBeFalsy();
+    expect(B.protocol.safety.vUpper).toBeGreaterThan(app.state.state.cell.vMax);
+  });
+
+  it('Ctrl+Z undoes from an unchanged field, but not while typing in it', async () => {
+    const { B } = app.state;
+    app.edits.replaceProtocol({ ...B.protocol, steps: [{ id: 'z1', type: 'Rest', time: 60 }] });
+    app.edits.actions.updateStep('z1', { time: 120 });
+    await tick();
+    const input = document.querySelector('#f-z1-time');
+    const undo = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    input.focus();
+    input.value = '3m';
+    undo();
+    expect(B.protocol.steps[0].time).toBe(120);
+    input.value = input.dataset.orig;
+    undo();
+    expect(B.protocol.steps[0].time).toBe(60);
+  });
+
+  it('a reload keeps this tab\'s plan and its undo, whatever another tab saved', async () => {
+    const { B, load } = app.state;
+    app.edits.actions.updateStep('z1', { time: 300 });
+    const mine = JSON.parse(JSON.stringify(B.protocol));
+    const other = JSON.parse(localStorage.getItem('cyclegen.v3'));
+    other.protocol.steps = [];
+    localStorage.setItem('cyclegen.v3', JSON.stringify(other));
+    const n = B.undo.length;
+    B.undo = []; B.protocol = { ...mine, steps: [] };
+    expect(load()).toBe(true);
+    expect(B.protocol.steps).toEqual(mine.steps);
+    expect(B.undo.length).toBe(n);
+    app.edits.actions.undo();
+    expect(B.protocol.steps[0].time).toBe(60);
+  });
+
+  it('saves the plan to a file that brings back labels, cell and start state', async () => {
+    const { B, state } = app.state;
+    const { savePlan, importToBuild } = await import('../src/app/files.js');
+    app.edits.replaceProtocol(buildFormation(state.cell));
+    const want = JSON.parse(JSON.stringify(B.protocol));
+    let blob;
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = (b) => { blob = b; return 'blob:x'; }; URL.revokeObjectURL = () => {};
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = () => {};
+    savePlan();
+    HTMLAnchorElement.prototype.click = click;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const text = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsText(blob); });
+    change('#example', 'empty');
+    state.cell = { ...state.cell, capacityAh: 9 };
+    importToBuild(text, 'Formation.json');
+    expect(B.protocol.steps.map((s) => s.label)).toEqual(want.steps.map((s) => s.label));
+    expect(B.protocol.start).toMatchObject({ empty: true });
+    expect(state.cell.capacityAh).not.toBe(9);
+    importToBuild('{}', 'x.json');
+    expect(toastText()).toMatch(/x\.json: /);
+  });
+
+  it('a step file dropped on Build is imported', async () => {
+    const { B } = app.state;
+    const e = new Event('drop', { bubbles: true, cancelable: true });
+    e.dataTransfer = { types: ['Files'], files: [new File([readFileSync('examples/bts-check.xml')], 'bts-check.xml')] };
+    document.body.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    await tick();
+    expect(B.protocol.name).toBe('bts-check');
   });
 });

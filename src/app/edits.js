@@ -1,9 +1,9 @@
 // Changes to the protocol being built (and to the cell), with undo.
 
 import {
-  defaultStep, makeStep, indexOfId, duplicateSteps, STEP_FIELDS, keepAmps, hasRelativeValues,
+  defaultStep, makeStep, isCurrentStep, indexOfId, duplicateSteps, STEP_FIELDS, keepAmps, hasRelativeValues,
 } from '../core/protocol.js';
-import { parseDuration, toNum } from '../core/format.js';
+import { parseDuration, toNum, thousandsComma } from '../core/format.js';
 import { parseRate, parsePower } from '../ui/describe.js';
 import {
   state, B, I, save, cellProblem, startOf, isRange, selectedIndices, selectIds, cellOf,
@@ -124,6 +124,19 @@ export const actions = {
       p.steps[i] = fresh;
     });
   },
+  // One of the protocol's safety limits. A step with its own set follows where it had the same
+  // value, so a limit switched off for that step (0 V precharge) stays off and the rest keeps up.
+  setSafety(key, value) {
+    const old = B.protocol.safety?.[key] ?? null;
+    const same = B.protocol.steps.map((s, i) => (s.safety && s.type !== 'Cycle' && (s.safety[key] ?? null) === old ? i : -1)).filter((i) => i >= 0);
+    commit((p) => {
+      p.safety = { ...p.safety, [key]: value };
+      for (const i of same) p.steps[i].safety = { ...p.steps[i].safety, [key]: value };
+    });
+    const other = B.protocol.steps.map((s, i) => (s.safety && isCurrentStep(s.type) && (s.safety[key] ?? null) !== value ? i + 1 : 0)).filter(Boolean);
+    if (other.length) toast(`Step${other.length > 1 ? 's' : ''} ${other.join(', ')} keep${other.length > 1 ? '' : 's'} another value of this limit; see the note under the step.`);
+  },
+  useProtocolSafety(id) { actions.updateStep(id, { safety: undefined }); },
   deleteSelection() {
     if (!B.selected.size) return;
     const idx = selectedIndices();
@@ -172,6 +185,14 @@ export const actions = {
   },
 };
 
+// "1000" -> 1000; NaN for anything but digits ("1,000" could be 1 or 1000).
+export const countOf = (text) => (/^\d+$/.test(String(text).trim()) ? Number(text) : NaN);
+// "2.5Ah", "500 mAh" -> Ah; NaN without the unit.
+export function parseAh(text) {
+  const m = String(text).trim().toLowerCase().replace(',', '.').match(/^(\d*\.?\d+)\s*(m?ah)$/);
+  return m && !thousandsComma(text) ? parseFloat(m[1]) * (m[2] === 'mah' ? 1e-3 : 1) : NaN;
+}
+
 // Parse an edited table field; returns { ok, value } (value undefined = clear).
 function parseField(key, text) {
   const t = text.trim();
@@ -193,13 +214,14 @@ function parseField(key, text) {
     return Number.isFinite(v) && v > 0 ? { ok: true, value: v } : { ok: false, msg: /^\s*\d+:\d+(\.\d+)?\s*$/.test(t) ? `Time: "${t}" is ambiguous — write 1h30m, 1m30s or 1:30:00.` : 'Time: e.g. 90s, 30m, 1h30m, 2d, 1:30:00.' };
   }
   if (key === 'cap') {
-    const v = toNum(t.replace(/\s*%$/, ''));
-    return Number.isFinite(v) && v > 0 ? { ok: true, value: v / 100 } : { ok: false, msg: 'Capacity: percent of nominal, e.g. 10.' };
+    const ah = parseAh(t);
+    const v = ah > 0 ? (ah / state.cell.capacityAh) * 100 : toNum(t.replace(/\s*%$/, ''));
+    return Number.isFinite(v) && v > 0 ? { ok: true, value: v / 100 } : { ok: false, msg: 'Capacity: percent of nominal (10), or 2.5Ah or 500mAh.' };
   }
   if (key === 'label') return { ok: true, value: t.slice(0, 40) };
   if (key === 'count') {
-    const v = toNum(t);
-    return Number.isInteger(v) && v >= 1 ? { ok: true, value: v } : { ok: false, msg: 'Repeat count: a whole number ≥ 1.' };
+    const v = countOf(t);
+    return v >= 1 ? { ok: true, value: v } : { ok: false, msg: 'Repeat count: a whole number ≥ 1, without a comma or point.' };
   }
   return { ok: false, msg: 'Unknown field.' };
 }
@@ -247,7 +269,10 @@ export async function updateCell(patch) {
   if (amps) keepAmps(B.protocol, cur.capacityAh, next.capacityAh);
   changed();
   if (next.capacityAh !== cur.capacityAh && hasRelativeValues(B.protocol)) {
-    toast(amps ? 'Currents and capacity limits kept in A and Ah; C-rates updated.' : `C-rates kept; the file's currents are now written for ${+next.capacityAh.toFixed(4)} Ah.`);
+    // What the app doesn't model is written back as the file had it, in its own units.
+    const fixed = B.protocol.steps.map((s, i) => (s.type === 'Unknown' || s.keep?.limit || s.keep?.protect || s.keep?.xml ? i + 1 : 0)).filter(Boolean);
+    const note = fixed.length && !amps ? ` Settings kept from the opened file on step${fixed.length > 1 ? 's' : ''} ${fixed.join(', ')} are not rescaled: check them in BTS.` : '';
+    toast((amps ? 'Currents and capacity limits kept in A and Ah; C-rates updated.' : `C-rates kept; the file's currents are now written for ${+next.capacityAh.toFixed(4)} Ah.`) + note);
   }
 }
 

@@ -502,6 +502,7 @@ export class TimeChart {
       if (drag?.moved) this.opts.onView?.(this.view);
       drag = null;
     });
+    el.addEventListener('pointercancel', () => { drag = null; }); // the browser took over the touch to scroll the page
     el.addEventListener('pointerleave', () => { this.cross.hidden = true; this.tip.hidden = true; });
     el.addEventListener('dblclick', () => { if (this.opts.interactive) this.fit(); });
   }

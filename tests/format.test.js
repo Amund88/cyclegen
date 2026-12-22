@@ -11,7 +11,8 @@ describe('durations', () => {
     expect(parseDuration('2d')).toBe(172800);
     expect(parseDuration('1:30:00')).toBe(5400);
     expect(parseDuration('')).toBeNull();
-    expect(parseDuration('1 hour')).toBeNaN();
+    for (const t of ['1 hour', '60 minutes', '60 mins', '3600 seconds']) expect(parseDuration(t)).toBe(3600);
+    for (const t of ['1 month', '1 hat', '1,500s']) expect(parseDuration(t)).toBeNaN();
   });
 
   it('formats compactly', () => {

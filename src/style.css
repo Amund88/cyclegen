@@ -193,6 +193,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 
 /* row actions (build) */
 .steps td.acts { padding: 0 6px; text-align: right; }
+@media (min-width: 701px) { .steps tr.step:hover td.acts, .steps tr.selected td.acts { position: sticky; right: 0; } } /* in reach when the table is wider than the page */
 .steps td.acts button {
   border: 0; background: none; color: var(--faint); width: 20px; height: 22px; padding: 0;
   cursor: pointer; visibility: hidden; font-size: 13px;
@@ -250,7 +251,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 .pcap b { color: var(--ink-2); font-weight: 500; }
 .pcap b.bad { color: var(--err); }
 
-.tchart { position: relative; user-select: none; touch-action: none; }
+.tchart { position: relative; user-select: none; touch-action: pan-y; } /* a vertical swipe scrolls the page, a horizontal one pans */
 .tc-plot svg { display: block; }
 .tc-empty { height: 120px; display: flex; align-items: center; justify-content: center; color: var(--faint); border: 1px dashed var(--line); border-radius: 4px; }
 .tc-cross { position: absolute; width: 0; border-left: 1px solid rgba(17, 17, 17, .35); pointer-events: none; }
@@ -293,7 +294,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
 .toast {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 50;
   background: #fff; border: 1px solid #cfcfcf; border-radius: 4px; padding: 8px 14px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, .1); max-width: 80vw;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .1); max-width: 80vw; max-height: 40vh; overflow: auto; cursor: pointer;
 }
 .toast.error { border-color: #e2a5a5; color: var(--err); }
 
@@ -309,6 +310,7 @@ table.steps { width: 100%; min-width: 1266px; border-collapse: collapse; table-l
   #example { flex: 1 1 100%; width: auto; }
   #library, #btn-save-lib, #btn-saveas-lib { display: none; } /* the library needs the dev server on a computer */
   .cellrow, main { padding-left: 12px; padding-right: 12px; }
+  .steps .note-text { display: inline-block; vertical-align: top; position: sticky; left: 24px; max-width: calc(100vw - 160px); white-space: normal; }
 }
 
 /* ---------- labels, pauses, formation panel ---------- */

@@ -1,7 +1,8 @@
 # Protocol spec format
 
 A spec is one JSON object. The CLI refuses unknown keys and fields a step type doesn't use. It lists every
-problem at once, so fix them all and re-run.
+problem at once, so fix them all and re-run. A comma that could be a thousands separator (`"1,500mA"`) is refused: write `"1500mA"` or
+`"1.5A"`.
 
 ## Contents
 - Top level
@@ -87,7 +88,8 @@ check says so.
 { "type": "Cycle", "target": "Checkup", "count": 3 }
 ```
 
-- `target` can be a step's `name`, a unique `label`, or its 1-based step number. It must come before the loop step.
+- `target` can be a step's `name`, a unique `label`, or its 1-based step number. It must come before the loop step. A name or label made only of digits is refused as a target when
+  it could also mean a step number.
 - `count` is the total number of runs of the block (`count: 3` runs it 3 times). Assumed Neware semantics; not yet verified on a tester.
 - Loops nest: an inner loop's counter resets each time the outer loop goes around. For "every 50 cycles do a checkup, 4 times", put a
   50-cycle inner loop and the checkup inside an outer loop with count 4.

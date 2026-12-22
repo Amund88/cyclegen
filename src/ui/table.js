@@ -3,7 +3,7 @@
 // under the step they belong to; simulated runs/duration/end reason on the right.
 
 import { STEP_TYPES, loopLevels, indexOfId, usesCV, codeName } from '../core/protocol.js';
-import { fmtDuration, fmtRate, fmtAmps, fmtWatts, escapeHtml as esc } from '../core/format.js';
+import { exactDuration, voltText, fmtDuration, fmtRate, fmtAmps, fmtWatts, escapeHtml as esc } from '../core/format.js';
 import { reasonText } from './describe.js';
 import { CHEMISTRIES } from '../core/cell.js';
 
@@ -27,8 +27,8 @@ export function fieldText(step, key, capacityAh) {
     case 'rate':
     case 'stopRate': return v > 0 ? fmtRate(v) : '';
     case 'power': return v > 0 ? fmtWatts(v * capacityAh) : '';
-    case 'volt': return Number.isFinite(v) ? v.toFixed(3) : '';
-    case 'time': return v > 0 ? fmtDuration(v, { precise: true }) : '';
+    case 'volt': return Number.isFinite(v) ? voltText(v, 3) : '';
+    case 'time': return v > 0 ? exactDuration(v) : '';
     case 'cap': return v > 0 ? `${+(v * 100).toFixed(2)}` : '';
     case 'count': return Number.isFinite(v) ? String(v) : '';
     case 'label': return v ?? '';
@@ -128,7 +128,7 @@ export function renderTable(el, ctx) {
     const t = Number.isFinite(iss.t) ? `<span class="at">at ${fmtDuration(iss.t)}</span>` : '';
     return `<tr class="note note-${iss.severity}" data-issue="${k}">
       <td class="stat"></td><td class="gut">${at >= 0 ? bracket(at, true) : ''}</td><td></td>
-      <td colspan="${nCols - 3}" class="note-msg">${glyph(iss.severity)}<span class="note-text">${esc(noteText(iss.message))}</span>${t}</td>
+      <td colspan="${nCols - 3}" class="note-msg">${glyph(iss.severity)}<span class="note-text">${esc(noteText(iss.message))}${iss.code === 'step-safety' && editable ? ` <button class="link" data-plansafety="${steps[at].id}">Use the protocol's limits</button>` : ''}</span>${t}</td>
     </tr>`;
   };
 
@@ -159,7 +159,7 @@ export function renderTable(el, ctx) {
     const cls = ['step', sel ? 'selected' : '', s.type === 'Cycle' ? 'loop' : '', s.type === 'Pause' ? 'pause' : '', mine.length ? 'has-notes' : ''].join(' ');
     const lead = `<td class="stat">${worst ? glyph(worst.severity) : ''}</td><td class="gut">${bracket(i)}</td><td class="idx">${i + 1}</td>`;
     const actions = editable ? `<td class="acts">
-      <button data-act="up" title="Move up (Alt+↑)">↑</button><button data-act="down" title="Move down (Alt+↓)">↓</button><button data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button data-act="del" title="Delete (Del)">×</button></td>` : '';
+      <button id="a-${s.id}-up" data-act="up" title="Move up (Alt+↑)">↑</button><button id="a-${s.id}-down" data-act="down" title="Move down (Alt+↓)">↓</button><button id="a-${s.id}-dup" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button id="a-${s.id}-del" data-act="del" title="Delete (Del)">×</button></td>` : '';
 
     if (s.type === 'Cycle') {
       const start = indexOfId(steps, s.target);
